@@ -44,6 +44,11 @@ export type Assignee = {
 
 export type AssigneeLifecycle = { kind: "active" } | { kind: "deleted"; deleted_at: Timestamp };
 
+export type AssigneeSummary = {
+	id: string,
+	name: string,
+};
+
 export type ChangeTodoStatusRequest = {
 	id: string,
 	status: TodoStatusKind,
@@ -118,7 +123,7 @@ export type GetTodoRequest = {
 };
 
 export type GetTodoResponse = {
-	todo: Todo,
+	todo: TodoRead,
 };
 
 export type ListActiveAssigneesRequest = {
@@ -132,7 +137,7 @@ export type ListActiveAssigneesResponse = {
 };
 
 export type ListActiveTodosResponse = {
-	items: Todo[],
+	items: TodoRead[],
 	next_offset: number | null,
 };
 
@@ -142,7 +147,7 @@ export type ListArchivedTodosRequest = {
 };
 
 export type ListArchivedTodosResponse = {
-	items: Todo[],
+	items: TodoRead[],
 	next_offset: number | null,
 };
 
@@ -171,6 +176,18 @@ export type Todo = {
 };
 
 export type TodoLifecycle = { kind: "active" } | { kind: "archived"; archived_at: Timestamp } | { kind: "deleted"; deleted_at: Timestamp; previous: PreviousTodoLifecycle };
+
+export type TodoRead = {
+	id: string,
+	title: string,
+	description: string | null,
+	assignee_id: string | null,
+	assignee: AssigneeSummary | null,
+	due_at: Timestamp | null,
+	created_at: Timestamp,
+	status: TodoStatus,
+	lifecycle: TodoLifecycle,
+};
 
 export type TodoStatus = { kind: "not_started" } | { kind: "in_progress"; started_at: Timestamp } | { kind: "done"; started_at: Timestamp; completed_at: Timestamp };
 
