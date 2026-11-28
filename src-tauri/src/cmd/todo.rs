@@ -8,8 +8,13 @@ use app::todo::create::UnvalidatedCreateTodoInput;
 use app::todo::delete::UnvalidatedDeleteTodoInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
 use app::todo::unarchive::UnvalidatedUnarchiveTodoInput;
+use app::todo::view::ActiveLifecycleView;
+use app::todo::view::ArchivedLifecycleView;
+use app::todo::view::AssigneeSummaryView;
 use app::todo::view::PreviousTodoLifecycleView;
 use app::todo::view::TodoLifecycleView;
+use app::todo::view::TodoReadLifecycle;
+use app::todo::view::TodoReadView;
 use app::todo::view::TodoStatusView;
 use app::todo::view::TodoView;
 use serde::Deserialize;
@@ -48,6 +53,52 @@ impl From<&TodoView> for Todo {
             created_at: view.created_at().into(),
             status: view.status().into(),
             lifecycle: view.lifecycle().into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct AssigneeSummary {
+    id: Uuid,
+    name: String,
+}
+
+impl From<&AssigneeSummaryView> for AssigneeSummary {
+    fn from(view: &AssigneeSummaryView) -> Self {
+        Self {
+            id: view.id(),
+            name: view.name().to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct TodoRead {
+    id: Uuid,
+    title: String,
+    description: Option<String>,
+    assignee_id: Option<Uuid>,
+    assignee: Option<AssigneeSummary>,
+    due_at: Option<Timestamp>,
+    created_at: Timestamp,
+    status: TodoStatus,
+    lifecycle: TodoLifecycle,
+}
+
+impl<L: TodoReadLifecycle + Copy> From<&TodoReadView<L>> for TodoRead {
+    fn from(view: &TodoReadView<L>) -> Self {
+        let assignee = view.assignee().map(AssigneeSummary::from);
+        let lifecycle: TodoLifecycleView = (*view.lifecycle()).into();
+        Self {
+            id: view.id(),
+            title: view.title().to_owned(),
+            description: view.description().map(str::to_owned),
+            assignee_id: assignee.as_ref().map(|summary| summary.id),
+            assignee,
+            due_at: view.due_at().map(Into::into),
+            created_at: view.created_at().into(),
+            status: view.status().into(),
+            lifecycle: lifecycle.into(),
         }
     }
 }
@@ -328,25 +379,25 @@ pub(crate) struct GetTodoRequest {
 
 #[derive(Debug, Serialize, Type)]
 pub(crate) struct GetTodoResponse {
-    todo: Todo,
+    todo: TodoRead,
 }
 
-impl From<&TodoView> for GetTodoResponse {
-    fn from(view: &TodoView) -> Self {
+impl From<&TodoReadView> for GetTodoResponse {
+    fn from(view: &TodoReadView) -> Self {
         Self { todo: view.into() }
     }
 }
 
 #[derive(Debug, Serialize, Type)]
 pub(crate) struct ListActiveTodosResponse {
-    items: Vec<Todo>,
+    items: Vec<TodoRead>,
     next_offset: Option<u32>,
 }
 
-impl TryFrom<&Page<TodoView>> for ListActiveTodosResponse {
+impl TryFrom<&Page<TodoReadView<ActiveLifecycleView>>> for ListActiveTodosResponse {
     type Error = NextOffsetOutOfRange;
 
-    fn try_from(page: &Page<TodoView>) -> Result<Self, Self::Error> {
+    fn try_from(page: &Page<TodoReadView<ActiveLifecycleView>>) -> Result<Self, Self::Error> {
         Ok(Self {
             items: page.items().iter().map(Into::into).collect(),
             next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
@@ -372,14 +423,14 @@ impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
 
 #[derive(Debug, Serialize, Type)]
 pub(crate) struct ListArchivedTodosResponse {
-    items: Vec<Todo>,
+    items: Vec<TodoRead>,
     next_offset: Option<u32>,
 }
 
-impl TryFrom<&Page<TodoView>> for ListArchivedTodosResponse {
+impl TryFrom<&Page<TodoReadView<ArchivedLifecycleView>>> for ListArchivedTodosResponse {
     type Error = NextOffsetOutOfRange;
 
-    fn try_from(page: &Page<TodoView>) -> Result<Self, Self::Error> {
+    fn try_from(page: &Page<TodoReadView<ArchivedLifecycleView>>) -> Result<Self, Self::Error> {
         Ok(Self {
             items: page.items().iter().map(Into::into).collect(),
             next_offset: page.next_offset().map(TryInto::try_into).transpose()?,

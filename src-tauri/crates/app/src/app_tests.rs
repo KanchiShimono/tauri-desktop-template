@@ -6,6 +6,7 @@ use crate::port::PortError;
 use crate::port::todo::Query;
 use crate::port::todo::Repository;
 use crate::testing;
+use crate::todo::view::TodoReadView;
 
 fn todo(id: u128) -> Todo {
     Todo::new(
@@ -35,6 +36,10 @@ async fn work_is_committed_when_it_succeeds_and_rolled_back_when_it_fails() {
         .await;
 
     assert!(failed.is_err());
-    assert_eq!(app.store.find(kept.id()).await.expect("query"), Some(kept));
+    let expected = <TodoReadView>::new(&kept, None).expect("unassigned");
+    assert_eq!(
+        app.store.find(kept.id()).await.expect("query"),
+        Some(expected)
+    );
     assert_eq!(app.store.find(discarded.id()).await.expect("query"), None);
 }

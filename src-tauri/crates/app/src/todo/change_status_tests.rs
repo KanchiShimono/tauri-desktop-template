@@ -7,7 +7,6 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::error::ErrorInfo;
 use crate::port::PortError;
-use crate::port::todo::Query;
 use crate::port::todo::Repository;
 use crate::testing;
 use crate::testing::TestApp;
@@ -72,7 +71,10 @@ async fn a_moved_todo_is_stored_in_the_target_column_with_the_current_time() {
             .expect("active todo");
 
         assert_eq!(moved.status(), expected);
-        let stored = app.store.find(todo.id()).await.expect("query");
+        let stored = app
+            .transact(async |uow| uow.load_undeleted(todo.id()).await)
+            .await
+            .expect("load stored todo");
         assert_eq!(stored.as_ref().map(TodoView::from), Some(moved));
     }
 }

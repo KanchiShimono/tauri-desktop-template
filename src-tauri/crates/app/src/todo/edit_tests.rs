@@ -15,7 +15,6 @@ use crate::error::ErrorInfo;
 use crate::port::PortError;
 use crate::port::assignee;
 use crate::port::todo;
-use crate::port::todo::Query;
 use crate::presence::Presence;
 use crate::testing;
 use crate::testing::TestApp;
@@ -168,7 +167,10 @@ async fn every_present_field_replaces_the_stored_value() {
             completed_at: at(20),
         }
     );
-    let stored = Query::find(&app.store, todo.id()).await.expect("query");
+    let stored = app
+        .transact(async |uow| todo::Repository::load_undeleted(uow, todo.id()).await)
+        .await
+        .expect("load stored todo");
     assert_eq!(stored.as_ref().map(TodoView::from), Some(edited));
 }
 

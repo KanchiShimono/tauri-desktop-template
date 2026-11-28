@@ -4,7 +4,8 @@ use crate::pagination::ListQuery;
 use crate::pagination::Page;
 use crate::pagination::UnvalidatedListQuery;
 use crate::port::todo::Query;
-use crate::todo::view::TodoView;
+use crate::todo::view::ArchivedLifecycleView;
+use crate::todo::view::TodoReadView;
 
 impl<S, C, I> App<S, C, I>
 where
@@ -13,9 +14,9 @@ where
     pub async fn list_archived_todos(
         &self,
         query: UnvalidatedListQuery,
-    ) -> Result<Page<TodoView>, ListError> {
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, ListError> {
         let query = ListQuery::try_from(query)?;
-        Ok(self.store.list_archived(query).await?.into())
+        Ok(self.store.list_archived(query).await?)
     }
 }
 
