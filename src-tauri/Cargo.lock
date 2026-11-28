@@ -2198,6 +2198,7 @@ name = "kanban"
 version = "0.0.1"
 dependencies = [
  "app",
+ "domain",
  "jiff 1.0.1",
  "macros",
  "serde",
