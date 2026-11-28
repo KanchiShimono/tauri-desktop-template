@@ -86,6 +86,7 @@ fn a_todo_round_trips_through_ipc() {
     .expect("created");
     let todo = &created["todo"];
     assert_eq!(todo["title"], "Write the design");
+    assert_eq!(todo.get("assignee_id"), Some(&Value::Null));
     assert_eq!(todo["due_at"], "2026-11-30T15:00:00Z");
     assert_eq!(todo["status"], json!({ "kind": "not_started" }));
     assert_eq!(todo["lifecycle"], json!({ "kind": "active" }));
@@ -109,10 +110,9 @@ fn a_todo_round_trips_through_ipc() {
     assert_eq!(edited["todo"]["status"], moved["todo"]["status"]);
 
     let listed = invoke(&window, "list_active_todos", json!({})).expect("listed");
-    assert_eq!(
-        listed,
-        json!({ "items": [edited["todo"]], "next_offset": null })
-    );
+    let mut read = edited["todo"].clone();
+    read["assignee"] = Value::Null;
+    assert_eq!(listed, json!({ "items": [read], "next_offset": null }));
 
     let id = json!({ "request": { "id": todo["id"] } });
     let archived = invoke(&window, "archive_todo", id.clone()).expect("archived");
@@ -122,17 +122,95 @@ fn a_todo_round_trips_through_ipc() {
         json!({ "request": { "limit": 10, "offset": 0 } }),
     )
     .expect("listed");
-    assert_eq!(
-        listed,
-        json!({ "items": [archived["todo"]], "next_offset": null })
-    );
+    read["lifecycle"] = archived["todo"]["lifecycle"].clone();
+    assert_eq!(listed, json!({ "items": [read], "next_offset": null }));
     let deleted = invoke(&window, "delete_todo", id.clone()).expect("deleted");
     assert_eq!(deleted["todo"]["lifecycle"]["kind"], "deleted");
     assert_eq!(
         deleted["todo"]["lifecycle"]["previous"],
         archived["todo"]["lifecycle"]
     );
-    assert_eq!(invoke(&window, "get_todo", id).expect("found"), deleted);
+    read["lifecycle"] = deleted["todo"]["lifecycle"].clone();
+    assert_eq!(
+        invoke(&window, "get_todo", id).expect("found"),
+        json!({ "todo": read })
+    );
+}
+
+#[test]
+fn todo_read_responses_expose_the_current_assignee_over_ipc() {
+    let window = window();
+    let ada = invoke(
+        &window,
+        "create_assignee",
+        json!({ "request": { "name": "Ada" } }),
+    )
+    .expect("created");
+    let assignee_id = &ada["assignee"]["id"];
+    let create = |title: &str| {
+        invoke(
+            &window,
+            "create_todo",
+            json!({ "request": {
+                "title": title,
+                "description": "Review notes",
+                "assignee_id": assignee_id,
+                "due_at": "2026-11-30T15:00:00Z",
+            } }),
+        )
+        .expect("assigned todo")
+    };
+    let created = create("Review design");
+    let todo = &created["todo"];
+    assert_eq!(todo.get("assignee_id"), Some(assignee_id));
+    assert!(todo.get("assignee").is_none());
+    let request = json!({ "request": { "id": todo["id"] } });
+    for response in [created, create("Review tests")] {
+        invoke(
+            &window,
+            "archive_todo",
+            json!({ "request": { "id": response["todo"]["id"] } }),
+        )
+        .expect("archived");
+    }
+    let page = invoke(
+        &window,
+        "list_archived_todos",
+        json!({ "request": { "limit": 1, "offset": 0 } }),
+    )
+    .expect("first archive page");
+    assert_eq!(page["next_offset"], 1);
+    let todo = &page["items"][0];
+    assert_eq!(todo["description"], "Review notes");
+    assert_eq!(todo["due_at"], "2026-11-30T15:00:00Z");
+    assert_eq!(todo.get("assignee_id"), Some(assignee_id));
+    assert_eq!(
+        todo["assignee"],
+        json!({ "id": assignee_id, "name": "Ada" })
+    );
+
+    invoke(&window, "delete_todo", request.clone()).expect("deleted archived todo");
+    invoke(
+        &window,
+        "rename_assignee",
+        json!({ "request": { "id": assignee_id, "name": "Ada Lovelace" } }),
+    )
+    .expect("renamed");
+    let found = invoke(&window, "get_todo", request.clone()).expect("deleted todo");
+    assert_eq!(
+        found["todo"]["assignee"],
+        json!({ "id": assignee_id, "name": "Ada Lovelace" })
+    );
+    invoke(
+        &window,
+        "delete_assignee",
+        json!({ "request": { "id": assignee_id, "assigned_todo_policy": "unassign" } }),
+    )
+    .expect("unassigned");
+    let found = invoke(&window, "get_todo", request).expect("deleted todo");
+    let todo = &found["todo"];
+    assert_eq!(todo.get("assignee"), Some(&Value::Null));
+    assert_eq!(todo.get("assignee_id"), Some(&Value::Null));
 }
 
 #[test]

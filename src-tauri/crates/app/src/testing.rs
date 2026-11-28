@@ -1,5 +1,6 @@
 //! In-memory ports for use-case tests.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -10,8 +11,8 @@ use domain::assignee;
 use domain::assignee::Assignee;
 use domain::assignee::AssigneeByLifecycle;
 use domain::assignee::AssigneeId;
-use domain::todo;
-use domain::todo::Archived;
+use domain::assignee::AssigneeName;
+use domain::assignee::Lifecycle;
 use domain::todo::Status;
 use domain::todo::Todo;
 use domain::todo::TodoByLifecycle;
@@ -29,6 +30,9 @@ use crate::port::IdGenerator;
 use crate::port::PortError;
 use crate::port::UnitOfWork;
 use crate::port::UnitOfWorkFactory;
+use crate::todo::view::ActiveLifecycleView;
+use crate::todo::view::ArchivedLifecycleView;
+use crate::todo::view::TodoReadView;
 
 pub(crate) type TestApp = App<MemoryStore, ManualClock, SequentialIds>;
 
@@ -169,33 +173,71 @@ fn undeleted(todo: Todo) -> Option<Todo<Undeleted, Status>> {
     }
 }
 
+fn active_assignee_name(
+    assignees: &BTreeMap<AssigneeId, Assignee>,
+    id: Option<AssigneeId>,
+) -> Option<&AssigneeName> {
+    let assignee = assignees.get(&id?)?;
+    match assignee.lifecycle() {
+        Lifecycle::Active(_) => Some(assignee.name()),
+        Lifecycle::Deleted(_) => None,
+    }
+}
+
 impl port::todo::Query for MemoryStore {
-    async fn find(&self, id: TodoId) -> Result<Option<Todo>, PortError> {
-        Ok(self.snapshot().todos.remove(&id))
+    async fn find(&self, id: TodoId) -> Result<Option<TodoReadView>, PortError> {
+        let state = self.snapshot();
+        let Some(todo) = state.todos.get(&id) else {
+            return Ok(None);
+        };
+        let name = active_assignee_name(&state.assignees, todo.assignee_id());
+        <TodoReadView>::new(todo, name).map(Some)
     }
 
-    async fn list_active(&self) -> Result<Vec<Todo<todo::Active, Status>>, PortError> {
-        let rows = self.snapshot().todos.into_values();
-        Ok(rows
+    async fn list_active(&self) -> Result<Vec<TodoReadView<ActiveLifecycleView>>, PortError> {
+        let State { todos, assignees } = self.snapshot();
+        let mut views = todos
+            .into_values()
             .filter_map(|todo| match TodoByLifecycle::from(todo) {
                 TodoByLifecycle::Active(todo) => Some(todo),
                 TodoByLifecycle::Archived(_) | TodoByLifecycle::Deleted(_) => None,
             })
-            .collect())
+            .map(|todo| {
+                TodoReadView::<ActiveLifecycleView>::new(
+                    &todo,
+                    active_assignee_name(&assignees, todo.assignee_id()),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        views.sort_unstable_by_key(|view| (view.created_at(), view.id()));
+        Ok(views)
     }
 
     async fn list_archived(
         &self,
         query: ListQuery,
-    ) -> Result<Page<Todo<Archived, Status>>, PortError> {
-        let rows = self.snapshot().todos.into_values();
-        page(
-            query,
-            rows.filter_map(|todo| match TodoByLifecycle::from(todo) {
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError> {
+        let State { todos, assignees } = self.snapshot();
+        let mut archived: Vec<_> = todos
+            .into_values()
+            .filter_map(|todo| match TodoByLifecycle::from(todo) {
                 TodoByLifecycle::Archived(todo) => Some(todo),
                 TodoByLifecycle::Active(_) | TodoByLifecycle::Deleted(_) => None,
-            }),
-        )
+            })
+            .collect();
+        archived.sort_unstable_by_key(|todo| Reverse((todo.lifecycle().archived_at(), todo.id())));
+        let views = archived
+            .into_iter()
+            .skip(query.offset())
+            .take(query.limit() + 1)
+            .map(|todo| {
+                TodoReadView::<ArchivedLifecycleView>::new(
+                    &todo,
+                    active_assignee_name(&assignees, todo.assignee_id()),
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Page::from_lookahead(query, views)?)
     }
 }
 

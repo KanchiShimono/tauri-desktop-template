@@ -3,7 +3,11 @@ use app::pagination::Page;
 use app::port::PortError;
 use app::port::todo::Query;
 use app::port::todo::Repository;
+use app::todo::view::ActiveLifecycleView;
+use app::todo::view::ArchivedLifecycleView;
+use app::todo::view::TodoReadView;
 use domain::assignee::AssigneeId;
+use domain::assignee::AssigneeName;
 use domain::todo::Active;
 use domain::todo::Archived;
 use domain::todo::Lifecycle;
@@ -177,40 +181,86 @@ impl From<TodoRowError> for PortError {
     }
 }
 
+#[derive(FromRow)]
+struct TodoReadRow {
+    #[sqlx(flatten)]
+    todo: TodoRow,
+    assignee_name: Option<String>,
+}
+
+fn parse_assignee_name(name: Option<&str>) -> Result<Option<AssigneeName>, PortError> {
+    name.map(str::parse::<AssigneeName>)
+        .transpose()
+        .map_err(|error| PortError::Backend(Box::new(error)))
+}
+
+impl TryFrom<TodoReadRow> for TodoReadView {
+    type Error = PortError;
+
+    fn try_from(row: TodoReadRow) -> Result<Self, Self::Error> {
+        let todo = Todo::try_from(row.todo)?;
+        let name = parse_assignee_name(row.assignee_name.as_deref())?;
+        Self::new(&todo, name.as_ref())
+    }
+}
+
+impl TryFrom<TodoReadRow> for TodoReadView<ActiveLifecycleView> {
+    type Error = PortError;
+
+    fn try_from(row: TodoReadRow) -> Result<Self, Self::Error> {
+        let todo = Todo::<Active, Status>::try_from(row.todo)?;
+        let name = parse_assignee_name(row.assignee_name.as_deref())?;
+        Self::new(&todo, name.as_ref())
+    }
+}
+
+impl TryFrom<TodoReadRow> for TodoReadView<ArchivedLifecycleView> {
+    type Error = PortError;
+
+    fn try_from(row: TodoReadRow) -> Result<Self, Self::Error> {
+        let todo = Todo::<Archived, Status>::try_from(row.todo)?;
+        let name = parse_assignee_name(row.assignee_name.as_deref())?;
+        Self::new(&todo, name.as_ref())
+    }
+}
+
 impl Query for Store {
-    async fn find(&self, id: TodoId) -> Result<Option<Todo>, PortError> {
-        let row = sqlx::query_as::<_, TodoRow>("SELECT * FROM todos WHERE id = ?")
-            .bind(Uuid::from(id).hyphenated())
-            .fetch_optional(self.pool())
-            .await
-            .map_err(error::into_port_error)?;
-        Ok(row.map(Todo::try_from).transpose()?)
+    async fn find(&self, id: TodoId) -> Result<Option<TodoReadView>, PortError> {
+        let row = sqlx::query_as::<_, TodoReadRow>(
+            "SELECT t.*, a.name AS assignee_name FROM todos AS t
+             LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
+             WHERE t.id = ?",
+        )
+        .bind(Uuid::from(id).hyphenated())
+        .fetch_optional(self.pool())
+        .await
+        .map_err(error::into_port_error)?;
+        row.map(TodoReadView::try_from).transpose()
     }
 
-    async fn list_active(&self) -> Result<Vec<Todo<Active, Status>>, PortError> {
-        let rows = sqlx::query_as::<_, TodoRow>(
-            "SELECT * FROM todos
-             WHERE archived_at IS NULL AND deleted_at IS NULL
-             ORDER BY created_at, id",
+    async fn list_active(&self) -> Result<Vec<TodoReadView<ActiveLifecycleView>>, PortError> {
+        let rows = sqlx::query_as::<_, TodoReadRow>(
+            "SELECT t.*, a.name AS assignee_name FROM todos AS t
+             LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
+             WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
+             ORDER BY t.created_at, t.id",
         )
         .fetch_all(self.pool())
         .await
         .map_err(error::into_port_error)?;
-        Ok(rows
-            .into_iter()
-            .map(Todo::try_from)
-            .collect::<Result<_, _>>()?)
+        rows.into_iter().map(TodoReadView::try_from).collect()
     }
 
     async fn list_archived(
         &self,
         query: ListQuery,
-    ) -> Result<Page<Todo<Archived, Status>>, PortError> {
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError> {
         let LimitOffset { limit, offset } = query.into();
-        let rows = sqlx::query_as::<_, TodoRow>(
-            "SELECT * FROM todos
-             WHERE archived_at IS NOT NULL AND deleted_at IS NULL
-             ORDER BY archived_at DESC, id DESC
+        let rows = sqlx::query_as::<_, TodoReadRow>(
+            "SELECT t.*, a.name AS assignee_name FROM todos AS t
+             LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
+             WHERE t.archived_at IS NOT NULL AND t.deleted_at IS NULL
+             ORDER BY t.archived_at DESC, t.id DESC
              LIMIT ? OFFSET ?",
         )
         .bind(limit)
@@ -220,7 +270,7 @@ impl Query for Store {
         .map_err(error::into_port_error)?;
         let todos = rows
             .into_iter()
-            .map(Todo::try_from)
+            .map(TodoReadView::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Page::from_lookahead(query, todos)?)
     }

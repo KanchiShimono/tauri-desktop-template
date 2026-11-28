@@ -8,7 +8,7 @@ use crate::port::PortError;
 use crate::port::todo::Repository;
 use crate::testing;
 use crate::todo::get::GetTodoError;
-use crate::todo::view::TodoView;
+use crate::todo::view::TodoReadView;
 
 #[test]
 fn a_storage_failure_is_described_by_the_port() {
@@ -39,7 +39,28 @@ async fn a_deleted_todo_is_still_returned() {
 
     let found = app.get_todo(todo.id().into()).await.expect("stored todo");
 
-    assert_eq!(found, TodoView::from(&todo));
+    assert_eq!(found, <TodoReadView>::new(&todo, None).expect("unassigned"));
+}
+
+#[tokio::test]
+async fn a_todo_referencing_a_missing_assignee_is_a_storage_error() {
+    let app = testing::app();
+    let todo = Todo::new(
+        Uuid::from_u128(1).into(),
+        "Assigned".parse().expect("valid title"),
+        None,
+        Some(Uuid::from_u128(2).into()),
+        None,
+        Timestamp::UNIX_EPOCH,
+    )
+    .into_any();
+    app.transact(async |uow| uow.save(&todo).await)
+        .await
+        .expect("stored todo");
+    assert!(matches!(
+        app.get_todo(todo.id().into()).await,
+        Err(GetTodoError::Port(PortError::Backend(_)))
+    ));
 }
 
 #[tokio::test]

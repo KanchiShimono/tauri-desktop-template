@@ -8,7 +8,7 @@ use crate::error::AppError;
 use crate::error::ErrorInfo;
 use crate::port::PortError;
 use crate::port::assignee::Repository;
-use crate::port::todo::Query;
+use crate::port::todo;
 use crate::testing;
 use crate::todo::create::CreateTodoCommand;
 use crate::todo::create::CreateTodoError;
@@ -94,7 +94,10 @@ async fn a_created_todo_is_stored_active_and_not_started_with_the_given_values()
     assert_eq!(created.created_at(), now);
     assert_eq!(created.status(), TodoStatusView::NotStarted);
     assert_eq!(created.lifecycle(), TodoLifecycleView::Active);
-    let stored = app.store.find(created.id().into()).await.expect("query");
+    let stored = app
+        .transact(async |uow| todo::Repository::load_undeleted(uow, created.id().into()).await)
+        .await
+        .expect("load stored todo");
     assert_eq!(stored.as_ref().map(TodoView::from), Some(created));
 }
 

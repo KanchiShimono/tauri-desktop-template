@@ -5,12 +5,11 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::error::ErrorInfo;
 use crate::port::PortError;
-use crate::port::todo::Query;
 use crate::port::todo::Repository;
 use crate::testing;
 use crate::todo::delete::DeleteTodoError;
 use crate::todo::delete::UnvalidatedDeleteTodoInput;
-use crate::todo::view::TodoLifecycleView;
+use crate::todo::view::TodoReadView;
 use crate::todo::view::TodoView;
 
 #[test]
@@ -35,7 +34,10 @@ async fn an_active_or_archived_todo_is_deleted_at_the_current_time() {
         Timestamp::UNIX_EPOCH,
     );
     let archived = active.clone().archive(Timestamp::UNIX_EPOCH);
-    for todo in [active.into_any(), archived.into_any()] {
+    for (todo, expected) in [
+        (active.clone().into_any(), active.delete(now).into_any()),
+        (archived.clone().into_any(), archived.delete(now).into_any()),
+    ] {
         let app = testing::app();
         app.transact(async |uow| uow.save(&todo).await)
             .await
@@ -49,12 +51,12 @@ async fn an_active_or_archived_todo_is_deleted_at_the_current_time() {
             .await
             .expect("undeleted todo");
 
-        assert!(matches!(
-            deleted.lifecycle(),
-            TodoLifecycleView::Deleted { deleted_at, .. } if deleted_at == now
-        ));
-        let stored = app.store.find(todo.id()).await.expect("query");
-        assert_eq!(stored.as_ref().map(TodoView::from), Some(deleted));
+        assert_eq!(deleted, TodoView::from(&expected));
+        let stored = app.get_todo(todo.id().into()).await.expect("stored todo");
+        assert_eq!(
+            stored,
+            <TodoReadView>::new(&expected, None).expect("unassigned")
+        );
     }
 }
 

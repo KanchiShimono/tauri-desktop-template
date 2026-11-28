@@ -87,7 +87,7 @@ async fn an_assignee_is_deleted_at_the_current_time_and_unassigned_from_every_to
             .await
             .expect("query")
             .expect("stored todo");
-        assert_eq!(stored.assignee_id(), None);
+        assert_eq!(stored.assignee(), None);
     }
 }
 
@@ -118,7 +118,7 @@ async fn todos_that_are_only_deleted_do_not_block_deletion_but_lose_their_assign
         .await
         .expect("query")
         .expect("stored todo");
-    assert_eq!(stored.assignee_id(), None);
+    assert_eq!(stored.assignee(), None);
 }
 
 #[tokio::test]

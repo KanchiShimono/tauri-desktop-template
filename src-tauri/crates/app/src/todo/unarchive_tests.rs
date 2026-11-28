@@ -7,7 +7,6 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::error::ErrorInfo;
 use crate::port::PortError;
-use crate::port::todo::Query;
 use crate::port::todo::Repository;
 use crate::testing;
 use crate::testing::TestApp;
@@ -58,7 +57,10 @@ async fn an_archived_todo_becomes_active_again() {
         .expect("archived todo");
 
     assert_eq!(unarchived.lifecycle(), TodoLifecycleView::Active);
-    let stored = app.store.find(todo.id()).await.expect("query");
+    let stored = app
+        .transact(async |uow| uow.load_undeleted(todo.id()).await)
+        .await
+        .expect("load stored todo");
     assert_eq!(stored.as_ref().map(TodoView::from), Some(unarchived));
 }
 

@@ -1,3 +1,4 @@
+use domain::assignee::Assignee;
 use domain::todo::Active;
 use domain::todo::NotStarted;
 use domain::todo::StatusKind;
@@ -5,10 +6,12 @@ use domain::todo::Todo;
 use jiff::Timestamp;
 use uuid::Uuid;
 
-use crate::pagination::ListQuery;
-use crate::pagination::Page;
+use crate::port::PortError;
+use crate::todo::view::ActiveLifecycleView;
+use crate::todo::view::ArchivedLifecycleView;
 use crate::todo::view::PreviousTodoLifecycleView;
 use crate::todo::view::TodoLifecycleView;
+use crate::todo::view::TodoReadView;
 use crate::todo::view::TodoStatusView;
 use crate::todo::view::TodoView;
 
@@ -105,40 +108,30 @@ fn status_times_and_the_lifecycle_before_deletion_are_independent() {
 }
 
 #[test]
-fn an_archived_page_preserves_the_query_order_and_continuation() {
-    let started_at = Timestamp::new(1, 1).expect("valid start");
+fn a_read_view_pairs_the_todos_assignee_id_with_the_current_name() {
+    let ada = Assignee::new(
+        Uuid::max().into(),
+        "Ada".parse().expect("valid name"),
+        Timestamp::UNIX_EPOCH,
+    );
+    let todo = new_todo(8);
+    let todo = todo.change_status(StatusKind::NotStarted, Timestamp::UNIX_EPOCH);
+    let active = TodoReadView::<ActiveLifecycleView>::new(&todo, None).expect("unassigned");
+    assert_eq!(active.assignee(), None);
+    assert!(matches!(
+        TodoReadView::<ActiveLifecycleView>::new(&todo, Some(ada.name())),
+        Err(PortError::Backend(_))
+    ));
+
     let archived_at = Timestamp::new(3, 1).expect("valid archive time");
-    let [first, second, extra] = [8, 4, 6].map(|id| {
-        new_todo(id)
-            .change_status(StatusKind::InProgress, started_at)
-            .archive(archived_at)
-    });
-    let expected = [TodoView::from(&first), TodoView::from(&second)];
-    let query = ListQuery::try_new(2, 6).expect("valid query");
-    let page = Page::from_lookahead(query, vec![first, second, extra]).expect("valid page");
-
-    let views = Page::<TodoView>::from(page);
-    assert_eq!(views.items(), expected);
-    assert_eq!(views.next_offset(), Some(8));
-}
-
-#[test]
-fn an_active_query_result_becomes_one_complete_page_even_above_the_query_limit() {
-    let statuses = [
-        StatusKind::InProgress,
-        StatusKind::Done,
-        StatusKind::NotStarted,
-    ];
-    for count in [0, ListQuery::MAX_LIMIT + 1] {
-        let rows: Vec<_> = (0..count as u128)
-            .rev()
-            .zip(statuses.into_iter().cycle())
-            .map(|(id, status)| new_todo(id).change_status(status, Timestamp::UNIX_EPOCH))
-            .collect();
-        let expected: Vec<_> = rows.iter().map(TodoView::from).collect();
-        let views = Page::<TodoView>::from(rows);
-        assert_eq!(views.items().len(), count);
-        assert_eq!(views.items(), expected);
-        assert_eq!(views.next_offset(), None);
-    }
+    let todo = todo.reassign(&ada).archive(archived_at);
+    assert!(matches!(
+        TodoReadView::<ArchivedLifecycleView>::new(&todo, None),
+        Err(PortError::Backend(_))
+    ));
+    let archived =
+        TodoReadView::<ArchivedLifecycleView>::new(&todo, Some(ada.name())).expect("assigned");
+    let assignee = archived.assignee().expect("assigned");
+    assert_eq!((assignee.id(), assignee.name()), (Uuid::max(), "Ada"));
+    assert_eq!(archived.lifecycle().archived_at(), archived_at);
 }

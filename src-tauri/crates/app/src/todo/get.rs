@@ -8,7 +8,7 @@ use crate::error::ErrorInfo;
 use crate::port::PortError;
 use crate::port::todo::Query;
 use crate::todo::TodoNotFound;
-use crate::todo::view::TodoView;
+use crate::todo::view::TodoReadView;
 
 #[derive(Debug, Error)]
 pub enum GetTodoError {
@@ -31,10 +31,12 @@ impl<S, C, I> App<S, C, I>
 where
     S: Query,
 {
-    pub async fn get_todo(&self, id: Uuid) -> Result<TodoView, GetTodoError> {
+    pub async fn get_todo(&self, id: Uuid) -> Result<TodoReadView, GetTodoError> {
         let id = TodoId::from(id);
-        let todo = self.store.find(id).await?.ok_or(TodoNotFound(id))?;
-        Ok(TodoView::from(&todo))
+        self.store
+            .find(id)
+            .await?
+            .ok_or_else(|| TodoNotFound(id).into())
     }
 }
 
