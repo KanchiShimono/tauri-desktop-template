@@ -1,3 +1,4 @@
+use domain::assignee::Assignee;
 use domain::todo::Active;
 use domain::todo::NotStarted;
 use domain::todo::StatusKind;
@@ -7,8 +8,12 @@ use uuid::Uuid;
 
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
+use crate::port::PortError;
+use crate::todo::view::ActiveLifecycleView;
+use crate::todo::view::ArchivedLifecycleView;
 use crate::todo::view::PreviousTodoLifecycleView;
 use crate::todo::view::TodoLifecycleView;
+use crate::todo::view::TodoReadView;
 use crate::todo::view::TodoStatusView;
 use crate::todo::view::TodoView;
 
@@ -141,4 +146,33 @@ fn an_active_query_result_becomes_one_complete_page_even_above_the_query_limit()
         assert_eq!(views.items(), expected);
         assert_eq!(views.next_offset(), None);
     }
+}
+
+#[test]
+fn a_read_view_pairs_the_todos_assignee_id_with_the_current_name() {
+    let ada = Assignee::new(
+        Uuid::max().into(),
+        "Ada".parse().expect("valid name"),
+        Timestamp::UNIX_EPOCH,
+    );
+    let todo = new_todo(8);
+    let todo = todo.change_status(StatusKind::NotStarted, Timestamp::UNIX_EPOCH);
+    let active = TodoReadView::<ActiveLifecycleView>::new(&todo, None).expect("unassigned");
+    assert_eq!(active.assignee(), None);
+    assert!(matches!(
+        TodoReadView::<ActiveLifecycleView>::new(&todo, Some(ada.name())),
+        Err(PortError::Backend(_))
+    ));
+
+    let archived_at = Timestamp::new(3, 1).expect("valid archive time");
+    let todo = todo.reassign(&ada).archive(archived_at);
+    assert!(matches!(
+        TodoReadView::<ArchivedLifecycleView>::new(&todo, None),
+        Err(PortError::Backend(_))
+    ));
+    let archived =
+        TodoReadView::<ArchivedLifecycleView>::new(&todo, Some(ada.name())).expect("assigned");
+    let assignee = archived.assignee().expect("assigned");
+    assert_eq!((assignee.id(), assignee.name()), (Uuid::max(), "Ada"));
+    assert_eq!(archived.lifecycle().archived_at(), archived_at);
 }
