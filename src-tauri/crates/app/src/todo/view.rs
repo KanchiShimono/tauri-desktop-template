@@ -11,7 +11,6 @@ use jiff::Timestamp;
 use uuid::Uuid;
 
 use self::sealed::Sealed;
-use crate::pagination::Page;
 use crate::port::PortError;
 
 mod sealed {
@@ -143,18 +142,6 @@ impl<L: LifecycleState, S: StatusState> From<&Todo<L, S>> for TodoView {
             status: TodoStatusView::from(todo.status()),
             lifecycle: TodoLifecycleView::from(todo.lifecycle()),
         }
-    }
-}
-
-impl<L: LifecycleState, S: StatusState> From<Page<Todo<L, S>>> for Page<TodoView> {
-    fn from(page: Page<Todo<L, S>>) -> Self {
-        page.map(|todo| TodoView::from(&todo))
-    }
-}
-
-impl From<Vec<Todo<Active, Status>>> for Page<TodoView> {
-    fn from(todos: Vec<Todo<Active, Status>>) -> Self {
-        Page::complete(todos).into()
     }
 }
 
