@@ -1,3 +1,9 @@
+use app::app::App;
+use app::assignee::delete::AssignedTodoPolicy;
+use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
+use app::assignee::rename::UnvalidatedRenameAssigneeInput;
+use app::clock::SystemClock;
+use app::id::UuidV7Generator;
 use app::pagination::ListQuery;
 use app::port;
 use app::port::PortError;
@@ -5,6 +11,8 @@ use app::port::UnitOfWork;
 use app::port::UnitOfWorkFactory;
 use app::port::todo::Query;
 use app::port::todo::Repository;
+use app::todo::view::TodoReadLifecycle;
+use app::todo::view::TodoReadView;
 use domain::assignee;
 use domain::assignee::Assignee;
 use domain::todo;
@@ -219,7 +227,9 @@ async fn a_saved_todo_is_found_by_its_id_and_saving_again_replaces_every_column(
 
     for todo in saves {
         assert_eq!(save(&store, &todo).await, todo);
-        assert_eq!(store.find(todo.id()).await.expect("query"), Some(todo));
+        let expected = <TodoReadView>::new(&todo, todo.assignee_id().map(|_| ada.name()))
+            .expect("consistent assignment");
+        assert_eq!(store.find(todo.id()).await.expect("query"), Some(expected));
     }
     let other = Uuid::from_u128(2).into();
     assert_eq!(store.find(other).await.expect("query"), None);
@@ -244,47 +254,165 @@ async fn only_an_undeleted_todo_is_loaded() {
 }
 
 #[sqlx::test]
-async fn active_todos_are_listed_in_creation_order() {
+async fn the_active_board_returns_all_todos_in_creation_order_without_a_continuation() {
     let store = test_db::store().await;
-    let ordered =
-        [(2, at(1)), (1, at(2))].map(|(id, created_at)| todo_created_at(id, created_at).into_any());
-    for todo in ordered.iter().rev() {
-        save(&store, todo).await;
+    let count = ListQuery::MAX_LIMIT as u128 + 1;
+    let mut uow = store.begin().await.expect("begin");
+    for id in (1..=count).rev() {
+        let created_at = if id == 1 { at(2) } else { at(1) };
+        let todo = todo_created_at(id, created_at);
+        uow.save(&todo.into_any()).await.expect("save active todo");
     }
-    save(&store, &todo_created_at(3, at(0)).archive(at(1)).into_any()).await;
-    save(&store, &todo_created_at(4, at(0)).delete(at(1)).into_any()).await;
+    for todo in [
+        todo_created_at(count + 1, at(0)).archive(at(1)).into_any(),
+        todo_created_at(count + 2, at(0)).delete(at(1)).into_any(),
+    ] {
+        uow.save(&todo).await.expect("save inactive todo");
+    }
+    uow.commit().await.expect("commit");
 
-    let listed = store.list_active().await.expect("query");
-    let listed = listed.into_iter().map(Todo::into_any).collect::<Vec<_>>();
-    assert_eq!(listed, ordered);
+    let app = App::new(store, SystemClock, UuidV7Generator);
+    let page = app.list_active_todos().await.expect("query");
+    let ids: Vec<_> = page.items().iter().map(TodoReadView::id).collect();
+    assert_eq!(
+        ids,
+        (2..=count)
+            .chain([1])
+            .map(Uuid::from_u128)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(page.next_offset(), None);
 }
 
 #[sqlx::test]
 async fn archived_todos_are_paged_from_the_latest_archive_with_the_id_as_tie_breaker() {
     let store = test_db::store().await;
-    let ordered = [(1, at(9)), (3, at(8)), (2, at(8))]
-        .map(|(id, archived_at)| todo_created_at(id, at(0)).archive(archived_at).into_any());
-    for todo in &ordered {
-        save(&store, todo).await;
+    let ordered = [(1, at(9)), (3, at(8)), (2, at(8))];
+    for (id, archived_at) in ordered {
+        save(
+            &store,
+            &todo_created_at(id, at(0)).archive(archived_at).into_any(),
+        )
+        .await;
     }
     save(&store, &todo_created_at(4, at(0)).into_any()).await;
     let deleted = todo_created_at(5, at(0)).archive(at(10)).delete(at(11));
     save(&store, &deleted.into_any()).await;
 
+    let expected = ordered.map(|(id, time)| (Uuid::from_u128(id), time));
     for (limit, offset, range, next_offset) in [(2, 0, 0..2, Some(2)), (2, 2, 2..3, None)] {
         let query = ListQuery::try_new(limit, offset).expect("valid query");
         let page = store.list_archived(query).await.expect("query");
         let items = page
             .items()
             .iter()
-            .cloned()
-            .map(Todo::into_any)
+            .map(|view| (view.id(), view.lifecycle().archived_at()))
             .collect::<Vec<_>>();
         assert_eq!(
             (items.as_slice(), page.next_offset()),
-            (&ordered[range], next_offset),
+            (&expected[range], next_offset),
             "limit {limit}, offset {offset}"
         );
+    }
+}
+
+#[sqlx::test]
+async fn todo_queries_show_renamed_assignees_and_cleared_assignments() {
+    fn assignment(view: &TodoReadView<impl TodoReadLifecycle>) -> (u128, Option<(u128, &str)>) {
+        let assignee = view
+            .assignee()
+            .map(|summary| (summary.id().as_u128(), summary.name()));
+        (view.id().as_u128(), assignee)
+    }
+
+    let store = test_db::store().await;
+    let [ada, grace, lin] = [(100, "Ada"), (101, "Grace"), (102, "Lin")].map(|(id, name)| {
+        Assignee::new(
+            Uuid::from_u128(id).into(),
+            name.parse().expect("valid name"),
+            at(0),
+        )
+    });
+    for (active_id, archived_id, assignee) in [(1, 4, &ada), (2, 5, &grace), (3, 6, &lin)] {
+        save_assignee(&store, assignee).await;
+        let active = todo_created_at(active_id, at(0)).reassign(assignee);
+        let archived = todo_created_at(archived_id, at(0))
+            .reassign(assignee)
+            .archive(at(1));
+        save(&store, &active.into_any()).await;
+        save(&store, &archived.into_any()).await;
+    }
+    let app = App::new(store.clone(), SystemClock, UuidV7Generator);
+    app.rename_assignee(UnvalidatedRenameAssigneeInput {
+        id: ada.id().into(),
+        name: "Ada Lovelace".into(),
+    })
+    .await
+    .expect("renamed");
+    app.delete_assignee(UnvalidatedDeleteAssigneeInput {
+        id: lin.id().into(),
+        assigned_todo_policy: AssignedTodoPolicy::Unassign,
+    })
+    .await
+    .expect("unassigned");
+
+    let ada = Some((100, "Ada Lovelace"));
+    let grace = Some((101, "Grace"));
+    let active = store.list_active().await.expect("active todos");
+    assert_eq!(
+        active.iter().map(assignment).collect::<Vec<_>>(),
+        [(1, ada), (2, grace), (3, None)]
+    );
+    let query = ListQuery::try_new(3, 0).expect("valid query");
+    let archived = store.list_archived(query).await.expect("archived todos");
+    assert_eq!(
+        archived.items().iter().map(assignment).collect::<Vec<_>>(),
+        [(6, None), (5, grace), (4, ada)]
+    );
+    for (id, expected) in [(1, ada), (5, grace), (6, None)] {
+        let found = store
+            .find(Uuid::from_u128(id).into())
+            .await
+            .expect("query")
+            .expect("stored todo");
+        assert_eq!(assignment(&found), (id, expected));
+    }
+}
+
+#[sqlx::test]
+async fn an_invalid_name_or_a_reference_to_a_deleted_assignee_is_a_backend_error() {
+    let store = test_db::store().await;
+    let ada = new_assignee(100);
+    save_assignee(&store, &ada).await;
+    let active = todo_created_at(1, at(0)).reassign(&ada).into_any();
+    let archived = todo_created_at(2, at(0))
+        .reassign(&ada)
+        .archive(at(1))
+        .into_any();
+    for todo in [&active, &archived] {
+        save(&store, todo).await;
+    }
+    let page = ListQuery::try_new(1, 0).expect("valid query");
+    for update in [
+        "UPDATE assignees SET name = 'Ada' || char(10) || 'Lovelace'",
+        "UPDATE assignees SET name = 'Ada', deleted_at = created_at",
+    ] {
+        sqlx::query(update)
+            .execute(store.pool())
+            .await
+            .expect("store invalid assignment");
+        assert!(matches!(
+            store.find(active.id()).await,
+            Err(PortError::Backend(_))
+        ));
+        assert!(matches!(
+            store.list_active().await,
+            Err(PortError::Backend(_))
+        ));
+        assert!(matches!(
+            store.list_archived(page).await,
+            Err(PortError::Backend(_))
+        ));
     }
 }
 

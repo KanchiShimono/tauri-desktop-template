@@ -1,6 +1,4 @@
 use domain::assignee::AssigneeId;
-use domain::todo::Active;
-use domain::todo::Archived;
 use domain::todo::Status;
 use domain::todo::Todo;
 use domain::todo::TodoId;
@@ -10,20 +8,27 @@ use crate::pagination::ListQuery;
 use crate::pagination::Page;
 use crate::port::PortError;
 use crate::port::UnitOfWork;
+use crate::todo::view::ActiveLifecycleView;
+use crate::todo::view::ArchivedLifecycleView;
+use crate::todo::view::TodoReadView;
 
 pub trait Query: Send + Sync {
-    fn find(&self, id: TodoId) -> impl Future<Output = Result<Option<Todo>, PortError>> + Send;
+    /// A Todo in any lifecycle, including deleted Todos.
+    fn find(
+        &self,
+        id: TodoId,
+    ) -> impl Future<Output = Result<Option<TodoReadView>, PortError>> + Send;
 
-    /// All active Todos, including collections larger than the paginated query limit.
+    /// All active Todos ordered by creation time and ID, both ascending.
     fn list_active(
         &self,
-    ) -> impl Future<Output = Result<Vec<Todo<Active, Status>>, PortError>> + Send;
+    ) -> impl Future<Output = Result<Vec<TodoReadView<ActiveLifecycleView>>, PortError>> + Send;
 
-    /// One page of undeleted, archived Todos in a deterministic order with a unique tie-breaker.
+    /// One page of undeleted, archived Todos ordered by archive time and ID, both descending.
     fn list_archived(
         &self,
         query: ListQuery,
-    ) -> impl Future<Output = Result<Page<Todo<Archived, Status>>, PortError>> + Send;
+    ) -> impl Future<Output = Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError>> + Send;
 }
 
 pub trait Repository: UnitOfWork {
