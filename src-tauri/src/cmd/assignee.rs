@@ -182,7 +182,7 @@ pub(crate) struct ListActiveAssigneesRequest {
 impl From<ListActiveAssigneesRequest> for UnvalidatedListQuery {
     fn from(request: ListActiveAssigneesRequest) -> Self {
         Self {
-            limit: request.limit.try_into().unwrap_or(usize::MAX),
+            limit: request.limit,
             offset: request.offset,
         }
     }

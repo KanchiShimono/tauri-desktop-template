@@ -395,7 +395,7 @@ pub(crate) struct ListArchivedTodosRequest {
 impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
     fn from(request: ListArchivedTodosRequest) -> Self {
         Self {
-            limit: request.limit.try_into().unwrap_or(usize::MAX),
+            limit: request.limit,
             offset: request.offset,
         }
     }

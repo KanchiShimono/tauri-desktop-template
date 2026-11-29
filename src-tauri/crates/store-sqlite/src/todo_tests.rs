@@ -256,7 +256,7 @@ async fn only_an_undeleted_todo_is_loaded() {
 #[sqlx::test]
 async fn the_active_board_returns_all_todos_in_creation_order_without_a_continuation() {
     let store = test_db::store().await;
-    let count = ListQuery::MAX_LIMIT as u128 + 1;
+    let count = u128::from(ListQuery::MAX_LIMIT) + 1;
     let mut uow = store.begin().await.expect("begin");
     for id in (1..=count).rev() {
         let created_at = if id == 1 { at(2) } else { at(1) };
@@ -300,7 +300,11 @@ async fn archived_todos_are_paged_from_the_latest_archive_with_the_id_as_tie_bre
     save(&store, &deleted.into_any()).await;
 
     let expected = ordered.map(|(id, time)| (Uuid::from_u128(id), time));
-    for (limit, offset, range, next_offset) in [(2, 0, 0..2, Some(2)), (2, 2, 2..3, None)] {
+    for (limit, offset, range, next_offset) in [
+        (2, 0, 0..2, Some(2)),
+        (2, 2, 2..3, None),
+        (2, u32::MAX, 3..3, None),
+    ] {
         let query = ListQuery::try_new(limit, offset).expect("valid query");
         let page = store.list_archived(query).await.expect("query");
         let items = page

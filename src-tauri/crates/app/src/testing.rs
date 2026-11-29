@@ -120,10 +120,12 @@ impl UnitOfWork for MemoryUnitOfWork {
     }
 }
 
-fn page<T>(query: ListQuery, rows: impl Iterator<Item = T>) -> Result<Page<T>, PortError> {
-    let offset = query.offset().try_into().unwrap_or(usize::MAX);
-    let rows = rows.skip(offset).take(query.limit() + 1).collect();
-    Ok(Page::from_lookahead(query, rows)?)
+fn rows_with_lookahead<T>(
+    query: ListQuery,
+    mut rows: impl Iterator<Item = T>,
+) -> impl Iterator<Item = T> {
+    (0..query.offset()).zip(&mut rows).for_each(drop);
+    (0..=query.limit()).zip(rows).map(|(_, row)| row)
 }
 
 impl port::assignee::Query for MemoryStore {
@@ -135,14 +137,16 @@ impl port::assignee::Query for MemoryStore {
         &self,
         query: ListQuery,
     ) -> Result<Page<Assignee<assignee::Active>>, PortError> {
-        let rows = self.snapshot().assignees.into_values();
-        page(
-            query,
-            rows.filter_map(|assignee| match AssigneeByLifecycle::from(assignee) {
+        let rows = self
+            .snapshot()
+            .assignees
+            .into_values()
+            .filter_map(|assignee| match AssigneeByLifecycle::from(assignee) {
                 AssigneeByLifecycle::Active(assignee) => Some(assignee),
                 AssigneeByLifecycle::Deleted(_) => None,
-            }),
-        )
+            });
+        let rows = rows_with_lookahead(query, rows).collect();
+        Ok(Page::from_lookahead(query, rows)?)
     }
 }
 
@@ -227,10 +231,7 @@ impl port::todo::Query for MemoryStore {
             })
             .collect();
         archived.sort_unstable_by_key(|todo| Reverse((todo.lifecycle().archived_at(), todo.id())));
-        let views = archived
-            .into_iter()
-            .skip(query.offset().try_into().unwrap_or(usize::MAX))
-            .take(query.limit() + 1)
+        let views = rows_with_lookahead(query, archived.into_iter())
             .map(|todo| {
                 TodoReadView::<ArchivedLifecycleView>::new(
                     &todo,

@@ -8,20 +8,20 @@ use crate::port::PortError;
 
 #[derive(Clone, Copy, Debug)]
 pub struct UnvalidatedListQuery {
-    pub limit: usize,
+    pub limit: u32,
     pub offset: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ListQuery {
-    limit: usize,
+    limit: u32,
     offset: u32,
 }
 
 impl ListQuery {
-    pub const MAX_LIMIT: usize = 100;
+    pub const MAX_LIMIT: u32 = 100;
 
-    pub const fn try_new(limit: usize, offset: u32) -> Result<Self, ListQueryError> {
+    pub const fn try_new(limit: u32, offset: u32) -> Result<Self, ListQueryError> {
         if limit == 0 {
             return Err(ListQueryError::ZeroLimit);
         }
@@ -35,7 +35,7 @@ impl ListQuery {
         Ok(Self { limit, offset })
     }
 
-    pub const fn limit(self) -> usize {
+    pub const fn limit(self) -> u32 {
         self.limit
     }
 
@@ -57,7 +57,7 @@ pub enum ListQueryError {
     #[error("list limit must be at least 1")]
     ZeroLimit,
     #[error("list limit must not exceed {maximum}, got {limit}")]
-    LimitTooLarge { limit: usize, maximum: usize },
+    LimitTooLarge { limit: u32, maximum: u32 },
 }
 
 /// The failures of every paginated list.
@@ -106,20 +106,19 @@ impl<T> Page<T> {
 
     /// The query must fetch up to one row beyond its limit to distinguish a full last page.
     pub fn from_lookahead(query: ListQuery, mut rows: Vec<T>) -> Result<Self, NextOffsetOverflow> {
-        if rows.len() <= query.limit() {
+        let page_len = (0..query.limit()).zip(&rows).count();
+        if rows.len() == page_len {
             return Ok(Self::complete(rows));
         }
 
         let next_offset = query
-            .limit()
-            .try_into()
-            .ok()
-            .and_then(|limit| query.offset().checked_add(limit))
+            .offset()
+            .checked_add(query.limit())
             .ok_or(NextOffsetOverflow {
                 offset: query.offset(),
                 limit: query.limit(),
             })?;
-        rows.truncate(query.limit());
+        rows.truncate(page_len);
         Ok(Self {
             items: rows,
             next_offset: Some(next_offset),
@@ -147,7 +146,7 @@ impl<T> Page<T> {
 #[error("next page offset exceeds u32 (offset {offset}, limit {limit})")]
 pub struct NextOffsetOverflow {
     offset: u32,
-    limit: usize,
+    limit: u32,
 }
 
 #[cfg(test)]
