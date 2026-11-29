@@ -127,18 +127,23 @@ export type GetTodoResponse = {
 };
 
 export type ListActiveAssigneesRequest = {
-	limit: number,
-	offset: number,
+	pagination?: Pagination,
 };
 
 export type ListArchivedTodosRequest = {
-	limit: number,
-	offset: number,
+	pagination?: Pagination,
 };
 
 export type ListResponse<T> = {
 	items: T[],
 	next_offset: number | null,
+};
+
+export type Pagination = {
+	/**  Maximum number of resources to return. */
+	limit?: number,
+	/**  Number of resources to skip. */
+	offset?: number,
 };
 
 export type PreviousTodoLifecycle = { kind: "active" } | { kind: "archived"; archived_at: Timestamp };
