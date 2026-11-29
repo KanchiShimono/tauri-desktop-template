@@ -1,4 +1,3 @@
-use app::pagination::UnvalidatedListQuery;
 use app::presence::Presence;
 use app::todo::archive::UnvalidatedArchiveTodoInput;
 use app::todo::change_status::TodoStatusInput;
@@ -24,6 +23,7 @@ use super::error;
 use super::error::CommandError;
 use super::omissible::Omissible;
 use super::pagination::ListResponse;
+use super::pagination::Pagination;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -388,17 +388,8 @@ impl From<&TodoReadView> for GetTodoResponse {
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListArchivedTodosRequest {
-    limit: u32,
-    offset: u32,
-}
-
-impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
-    fn from(request: ListArchivedTodosRequest) -> Self {
-        Self {
-            limit: request.limit,
-            offset: request.offset,
-        }
-    }
+    #[serde(default)]
+    pagination: Pagination,
 }
 
 #[tauri::command]
@@ -510,8 +501,9 @@ pub(crate) async fn list_archived_todos(
     app: State<'_, App>,
     request: ListArchivedTodosRequest,
 ) -> Result<ListResponse<TodoRead>, CommandError> {
+    let ListArchivedTodosRequest { pagination } = request;
     let page = app
-        .list_archived_todos(request.into())
+        .list_archived_todos(pagination.into())
         .await
         .map_err(error::report)?;
     Ok((&page).into())

@@ -1,4 +1,3 @@
-use app::pagination::UnvalidatedListQuery;
 use app::presence::Presence;
 use app::todo::change_status::TodoStatusInput;
 use app::todo::change_status::UnvalidatedChangeTodoStatusInput;
@@ -12,7 +11,6 @@ use uuid::Uuid;
 use super::ChangeTodoStatusRequest;
 use super::CreateTodoRequest;
 use super::EditTodoRequest;
-use super::ListArchivedTodosRequest;
 use super::TodoStatus;
 
 fn edit(request: Value) -> UnvalidatedEditTodoInput {
@@ -109,14 +107,4 @@ fn the_status_is_named_in_snake_case() {
 
         assert_eq!(input.status, expected);
     }
-}
-
-#[test]
-fn a_list_request_keeps_its_limit_and_offset() {
-    let request = json!({ "limit": 20, "offset": u32::MAX });
-    let request: ListArchivedTodosRequest = serde_json::from_value(request).expect("valid request");
-
-    let query = UnvalidatedListQuery::from(request);
-
-    assert_eq!((query.limit, query.offset), (20, u32::MAX));
 }

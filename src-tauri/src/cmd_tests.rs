@@ -116,12 +116,7 @@ fn a_todo_round_trips_through_ipc() {
 
     let id = json!({ "request": { "id": todo["id"] } });
     let archived = invoke(&window, "archive_todo", id.clone()).expect("archived");
-    let listed = invoke(
-        &window,
-        "list_archived_todos",
-        json!({ "request": { "limit": 10, "offset": 0 } }),
-    )
-    .expect("listed");
+    let listed = invoke(&window, "list_archived_todos", json!({ "request": {} })).expect("listed");
     read["lifecycle"] = archived["todo"]["lifecycle"].clone();
     assert_eq!(listed, json!({ "items": [read], "next_offset": null }));
     let deleted = invoke(&window, "delete_todo", id.clone()).expect("deleted");
@@ -176,7 +171,7 @@ fn todo_read_responses_expose_the_current_assignee_over_ipc() {
     let page = invoke(
         &window,
         "list_archived_todos",
-        json!({ "request": { "limit": 1, "offset": 0 } }),
+        json!({ "request": { "pagination": { "limit": 1 } } }),
     )
     .expect("first archive page");
     assert_eq!(page["next_offset"], 1);
@@ -224,11 +219,11 @@ fn an_assignee_round_trips_through_ipc() {
         );
         created.expect("created")["assignee"].clone()
     };
-    let list = |offset| {
+    let list = |request: Value| {
         invoke(
             &window,
             "list_active_assignees",
-            json!({ "request": { "limit": 1, "offset": offset } }),
+            json!({ "request": request }),
         )
         .expect("listed")
     };
@@ -238,8 +233,18 @@ fn an_assignee_round_trips_through_ipc() {
     assert_eq!(ada["name"], "Ada");
     assert_eq!(ada["lifecycle"], json!({ "kind": "active" }));
 
-    assert_eq!(list(0), json!({ "items": [ada], "next_offset": 1 }));
-    assert_eq!(list(1), json!({ "items": [grace], "next_offset": null }));
+    assert_eq!(
+        list(json!({})),
+        json!({ "items": [ada, grace], "next_offset": null })
+    );
+    assert_eq!(
+        list(json!({ "pagination": { "limit": 1, "offset": 0 } })),
+        json!({ "items": [ada], "next_offset": 1 })
+    );
+    assert_eq!(
+        list(json!({ "pagination": { "offset": 1 } })),
+        json!({ "items": [grace], "next_offset": null })
+    );
 
     let deleted = invoke(
         &window,
@@ -274,13 +279,17 @@ fn a_failed_command_rejects_with_a_command_error() {
         })
     );
 
-    let too_many = invoke(
-        &window,
-        "list_archived_todos",
-        json!({ "request": { "limit": 101, "offset": 0 } }),
-    )
-    .expect_err("too many");
-    assert_eq!(too_many["violations"][0]["field"], "limit");
+    for (limit, code) in [(0, "too_small"), (101, "too_large")] {
+        let invalid = invoke(
+            &window,
+            "list_archived_todos",
+            json!({ "request": { "pagination": { "limit": limit } } }),
+        )
+        .expect_err("invalid limit");
+        assert_eq!(invalid["kind"], "invalid_input");
+        assert_eq!(invalid["violations"][0]["field"], "limit");
+        assert_eq!(invalid["violations"][0]["code"], code);
+    }
 
     let missing = invoke(
         &window,
@@ -303,6 +312,12 @@ fn a_malformed_request_rejects_with_a_message() {
             json!({ "request": { "id": "00000000-0000-0000-0000-000000000001", "extra": true } }),
         ),
         ("get_todo", json!({})),
+        (
+            "list_active_assignees",
+            json!({ "request": { "offset": 1 } }),
+        ),
+        ("list_archived_todos", json!({ "request": { "limit": 20 } })),
+        ("list_archived_todos", json!({})),
     ] {
         let rejection = invoke(&window, cmd, args).expect_err("rejected");
         assert!(rejection.is_string(), "{cmd}: {rejection}");
