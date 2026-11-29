@@ -4,7 +4,6 @@ use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
 use app::assignee::rename::UnvalidatedRenameAssigneeInput;
 use app::assignee::view::AssigneeLifecycleView;
 use app::assignee::view::AssigneeView;
-use app::pagination::Page;
 use app::pagination::UnvalidatedListQuery;
 use serde::Deserialize;
 use serde::Serialize;
@@ -14,6 +13,7 @@ use uuid::Uuid;
 
 use super::error;
 use super::error::CommandError;
+use super::pagination::ListResponse;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -188,21 +188,6 @@ impl From<ListActiveAssigneesRequest> for UnvalidatedListQuery {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListActiveAssigneesResponse {
-    items: Vec<Assignee>,
-    next_offset: Option<u32>,
-}
-
-impl From<&Page<AssigneeView>> for ListActiveAssigneesResponse {
-    fn from(page: &Page<AssigneeView>) -> Self {
-        Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset(),
-        }
-    }
-}
-
 #[tauri::command]
 #[specta::specta]
 #[tracing::instrument(skip_all)]
@@ -262,7 +247,7 @@ pub(crate) async fn get_assignee(
 pub(crate) async fn list_active_assignees(
     app: State<'_, App>,
     request: ListActiveAssigneesRequest,
-) -> Result<ListActiveAssigneesResponse, CommandError> {
+) -> Result<ListResponse<Assignee>, CommandError> {
     let page = app
         .list_active_assignees(request.into())
         .await

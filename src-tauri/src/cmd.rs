@@ -1,7 +1,6 @@
 mod assignee;
 mod error;
 mod omissible;
-#[cfg(test)]
 mod pagination;
 mod timestamp;
 mod todo;

@@ -1,4 +1,3 @@
-use app::pagination::Page;
 use app::pagination::UnvalidatedListQuery;
 use app::presence::Presence;
 use app::todo::archive::UnvalidatedArchiveTodoInput;
@@ -8,8 +7,6 @@ use app::todo::create::UnvalidatedCreateTodoInput;
 use app::todo::delete::UnvalidatedDeleteTodoInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
 use app::todo::unarchive::UnvalidatedUnarchiveTodoInput;
-use app::todo::view::ActiveLifecycleView;
-use app::todo::view::ArchivedLifecycleView;
 use app::todo::view::AssigneeSummaryView;
 use app::todo::view::PreviousTodoLifecycleView;
 use app::todo::view::TodoLifecycleView;
@@ -26,6 +23,7 @@ use uuid::Uuid;
 use super::error;
 use super::error::CommandError;
 use super::omissible::Omissible;
+use super::pagination::ListResponse;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -387,21 +385,6 @@ impl From<&TodoReadView> for GetTodoResponse {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListActiveTodosResponse {
-    items: Vec<TodoRead>,
-    next_offset: Option<u32>,
-}
-
-impl From<&Page<TodoReadView<ActiveLifecycleView>>> for ListActiveTodosResponse {
-    fn from(page: &Page<TodoReadView<ActiveLifecycleView>>) -> Self {
-        Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset(),
-        }
-    }
-}
-
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListArchivedTodosRequest {
@@ -414,21 +397,6 @@ impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
         Self {
             limit: request.limit.try_into().unwrap_or(usize::MAX),
             offset: request.offset,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListArchivedTodosResponse {
-    items: Vec<TodoRead>,
-    next_offset: Option<u32>,
-}
-
-impl From<&Page<TodoReadView<ArchivedLifecycleView>>> for ListArchivedTodosResponse {
-    fn from(page: &Page<TodoReadView<ArchivedLifecycleView>>) -> Self {
-        Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset(),
         }
     }
 }
@@ -530,7 +498,7 @@ pub(crate) async fn get_todo(
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_active_todos(
     app: State<'_, App>,
-) -> Result<ListActiveTodosResponse, CommandError> {
+) -> Result<ListResponse<TodoRead>, CommandError> {
     let page = app.list_active_todos().await.map_err(error::report)?;
     Ok((&page).into())
 }
@@ -541,7 +509,7 @@ pub(crate) async fn list_active_todos(
 pub(crate) async fn list_archived_todos(
     app: State<'_, App>,
     request: ListArchivedTodosRequest,
-) -> Result<ListArchivedTodosResponse, CommandError> {
+) -> Result<ListResponse<TodoRead>, CommandError> {
     let page = app
         .list_archived_todos(request.into())
         .await
