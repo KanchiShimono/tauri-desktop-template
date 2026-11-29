@@ -121,7 +121,8 @@ impl UnitOfWork for MemoryUnitOfWork {
 }
 
 fn page<T>(query: ListQuery, rows: impl Iterator<Item = T>) -> Result<Page<T>, PortError> {
-    let rows = rows.skip(query.offset()).take(query.limit() + 1).collect();
+    let offset = query.offset().try_into().unwrap_or(usize::MAX);
+    let rows = rows.skip(offset).take(query.limit() + 1).collect();
     Ok(Page::from_lookahead(query, rows)?)
 }
 
@@ -228,7 +229,7 @@ impl port::todo::Query for MemoryStore {
         archived.sort_unstable_by_key(|todo| Reverse((todo.lifecycle().archived_at(), todo.id())));
         let views = archived
             .into_iter()
-            .skip(query.offset())
+            .skip(query.offset().try_into().unwrap_or(usize::MAX))
             .take(query.limit() + 1)
             .map(|todo| {
                 TodoReadView::<ArchivedLifecycleView>::new(

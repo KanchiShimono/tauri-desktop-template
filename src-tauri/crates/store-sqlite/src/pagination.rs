@@ -9,7 +9,7 @@ impl From<ListQuery> for LimitOffset {
     fn from(query: ListQuery) -> Self {
         Self {
             limit: i64::try_from(query.limit() + 1).unwrap_or(i64::MAX),
-            offset: i64::try_from(query.offset()).unwrap_or(i64::MAX),
+            offset: query.offset().into(),
         }
     }
 }

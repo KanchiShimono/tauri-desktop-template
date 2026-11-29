@@ -10,8 +10,8 @@ use crate::port::PortError;
 fn list_query_accepts_its_valid_boundaries() {
     assert_eq!(ListQuery::try_new(1, 0).map(ListQuery::limit), Ok(1));
     assert_eq!(
-        ListQuery::try_new(ListQuery::MAX_LIMIT, usize::MAX).map(ListQuery::offset),
-        Ok(usize::MAX)
+        ListQuery::try_new(ListQuery::MAX_LIMIT, u32::MAX).map(ListQuery::offset),
+        Ok(u32::MAX)
     );
 }
 
@@ -52,12 +52,12 @@ fn only_the_lookahead_row_indicates_a_next_page() {
 }
 
 #[test]
-fn usize_max_is_a_valid_continuation_and_final_offset() {
-    let query = ListQuery::try_new(1, usize::MAX - 1).expect("valid query");
+fn u32_max_is_a_valid_continuation_and_final_offset() {
+    let query = ListQuery::try_new(1, u32::MAX - 1).expect("valid query");
     let page = Page::from_lookahead(query, vec![1, 2]).expect("offset fits exactly");
-    assert_eq!(page.next_offset(), Some(usize::MAX));
+    assert_eq!(page.next_offset(), Some(u32::MAX));
 
-    let query = ListQuery::try_new(1, usize::MAX).expect("valid query");
+    let query = ListQuery::try_new(1, u32::MAX).expect("valid query");
     let last = Page::from_lookahead(query, vec![2]).expect("final page needs no addition");
     assert_eq!(last.items(), [2]);
     assert_eq!(last.next_offset(), None);

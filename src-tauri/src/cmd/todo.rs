@@ -26,7 +26,6 @@ use uuid::Uuid;
 use super::error;
 use super::error::CommandError;
 use super::omissible::Omissible;
-use super::pagination::NextOffsetOutOfRange;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -394,14 +393,12 @@ pub(crate) struct ListActiveTodosResponse {
     next_offset: Option<u32>,
 }
 
-impl TryFrom<&Page<TodoReadView<ActiveLifecycleView>>> for ListActiveTodosResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<TodoReadView<ActiveLifecycleView>>) -> Result<Self, Self::Error> {
-        Ok(Self {
+impl From<&Page<TodoReadView<ActiveLifecycleView>>> for ListActiveTodosResponse {
+    fn from(page: &Page<TodoReadView<ActiveLifecycleView>>) -> Self {
+        Self {
             items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
+            next_offset: page.next_offset(),
+        }
     }
 }
 
@@ -416,7 +413,7 @@ impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
     fn from(request: ListArchivedTodosRequest) -> Self {
         Self {
             limit: request.limit.try_into().unwrap_or(usize::MAX),
-            offset: request.offset.try_into().unwrap_or(usize::MAX),
+            offset: request.offset,
         }
     }
 }
@@ -427,14 +424,12 @@ pub(crate) struct ListArchivedTodosResponse {
     next_offset: Option<u32>,
 }
 
-impl TryFrom<&Page<TodoReadView<ArchivedLifecycleView>>> for ListArchivedTodosResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<TodoReadView<ArchivedLifecycleView>>) -> Result<Self, Self::Error> {
-        Ok(Self {
+impl From<&Page<TodoReadView<ArchivedLifecycleView>>> for ListArchivedTodosResponse {
+    fn from(page: &Page<TodoReadView<ArchivedLifecycleView>>) -> Self {
+        Self {
             items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
+            next_offset: page.next_offset(),
+        }
     }
 }
 
@@ -537,7 +532,7 @@ pub(crate) async fn list_active_todos(
     app: State<'_, App>,
 ) -> Result<ListActiveTodosResponse, CommandError> {
     let page = app.list_active_todos().await.map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[tauri::command]
@@ -551,7 +546,7 @@ pub(crate) async fn list_archived_todos(
         .list_archived_todos(request.into())
         .await
         .map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[cfg(test)]

@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 use super::error;
 use super::error::CommandError;
-use super::pagination::NextOffsetOutOfRange;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -184,7 +183,7 @@ impl From<ListActiveAssigneesRequest> for UnvalidatedListQuery {
     fn from(request: ListActiveAssigneesRequest) -> Self {
         Self {
             limit: request.limit.try_into().unwrap_or(usize::MAX),
-            offset: request.offset.try_into().unwrap_or(usize::MAX),
+            offset: request.offset,
         }
     }
 }
@@ -195,14 +194,12 @@ pub(crate) struct ListActiveAssigneesResponse {
     next_offset: Option<u32>,
 }
 
-impl TryFrom<&Page<AssigneeView>> for ListActiveAssigneesResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<AssigneeView>) -> Result<Self, Self::Error> {
-        Ok(Self {
+impl From<&Page<AssigneeView>> for ListActiveAssigneesResponse {
+    fn from(page: &Page<AssigneeView>) -> Self {
+        Self {
             items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
+            next_offset: page.next_offset(),
+        }
     }
 }
 
@@ -270,7 +267,7 @@ pub(crate) async fn list_active_assignees(
         .list_active_assignees(request.into())
         .await
         .map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[cfg(test)]

@@ -1,32 +1,11 @@
-use app::assignee::create::UnvalidatedCreateAssigneeInput;
 use app::assignee::delete::AssignedTodoPolicy;
 use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
-use app::assignee::view::AssigneeView;
-use app::clock::SystemClock;
-use app::id::UuidV7Generator;
-use app::pagination::ListQuery;
-use app::pagination::Page;
 use app::pagination::UnvalidatedListQuery;
 use serde_json::json;
-use store_sqlite::test_db;
 use uuid::Uuid;
 
 use super::DeleteAssigneeRequest;
 use super::ListActiveAssigneesRequest;
-use super::ListActiveAssigneesResponse;
-use crate::App;
-
-async fn views(count: usize) -> Vec<AssigneeView> {
-    let app = App::new(test_db::store().await, SystemClock, UuidV7Generator);
-    let mut views = Vec::with_capacity(count);
-    for number in 0..count {
-        let input = UnvalidatedCreateAssigneeInput {
-            name: format!("Assignee {number}"),
-        };
-        views.push(app.create_assignee(input).await.expect("created"));
-    }
-    views
-}
 
 #[test]
 fn the_assigned_todo_policy_is_named_in_snake_case() {
@@ -46,22 +25,11 @@ fn the_assigned_todo_policy_is_named_in_snake_case() {
 
 #[test]
 fn a_list_request_keeps_its_limit_and_offset() {
-    let request = json!({ "limit": 20, "offset": 40 });
+    let request = json!({ "limit": 20, "offset": u32::MAX });
     let request: ListActiveAssigneesRequest =
         serde_json::from_value(request).expect("valid request");
 
     let query = UnvalidatedListQuery::from(request);
 
-    assert_eq!((query.limit, query.offset), (20, 40));
-}
-
-#[tokio::test]
-async fn a_next_offset_beyond_the_wire_format_is_an_error() {
-    let Ok(offset) = u32::MAX.try_into() else {
-        return;
-    };
-    let query = ListQuery::try_new(1, offset).expect("valid query");
-    let page = Page::from_lookahead(query, views(2).await).expect("page");
-
-    assert!(ListActiveAssigneesResponse::try_from(&page).is_err());
+    assert_eq!((query.limit, query.offset), (20, u32::MAX));
 }

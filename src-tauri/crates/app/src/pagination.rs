@@ -9,19 +9,19 @@ use crate::port::PortError;
 #[derive(Clone, Copy, Debug)]
 pub struct UnvalidatedListQuery {
     pub limit: usize,
-    pub offset: usize,
+    pub offset: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ListQuery {
     limit: usize,
-    offset: usize,
+    offset: u32,
 }
 
 impl ListQuery {
     pub const MAX_LIMIT: usize = 100;
 
-    pub const fn try_new(limit: usize, offset: usize) -> Result<Self, ListQueryError> {
+    pub const fn try_new(limit: usize, offset: u32) -> Result<Self, ListQueryError> {
         if limit == 0 {
             return Err(ListQueryError::ZeroLimit);
         }
@@ -39,7 +39,7 @@ impl ListQuery {
         self.limit
     }
 
-    pub const fn offset(self) -> usize {
+    pub const fn offset(self) -> u32 {
         self.offset
     }
 }
@@ -92,7 +92,7 @@ impl AppError for ListError {
 #[derive(Debug, Eq, PartialEq)]
 pub struct Page<T> {
     items: Vec<T>,
-    next_offset: Option<usize>,
+    next_offset: Option<u32>,
 }
 
 impl<T> Page<T> {
@@ -111,8 +111,10 @@ impl<T> Page<T> {
         }
 
         let next_offset = query
-            .offset()
-            .checked_add(query.limit())
+            .limit()
+            .try_into()
+            .ok()
+            .and_then(|limit| query.offset().checked_add(limit))
             .ok_or(NextOffsetOverflow {
                 offset: query.offset(),
                 limit: query.limit(),
@@ -128,7 +130,7 @@ impl<T> Page<T> {
         &self.items
     }
 
-    pub fn next_offset(&self) -> Option<usize> {
+    pub fn next_offset(&self) -> Option<u32> {
         self.next_offset
     }
 
@@ -142,9 +144,9 @@ impl<T> Page<T> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
-#[error("next page offset exceeds usize (offset {offset}, limit {limit})")]
+#[error("next page offset exceeds u32 (offset {offset}, limit {limit})")]
 pub struct NextOffsetOverflow {
-    offset: usize,
+    offset: u32,
     limit: usize,
 }
 
