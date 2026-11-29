@@ -1,5 +1,3 @@
-use app::pagination::Page;
-use app::pagination::UnvalidatedListQuery;
 use app::presence::Presence;
 use app::todo::archive::UnvalidatedArchiveTodoInput;
 use app::todo::change_status::TodoStatusInput;
@@ -8,8 +6,6 @@ use app::todo::create::UnvalidatedCreateTodoInput;
 use app::todo::delete::UnvalidatedDeleteTodoInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
 use app::todo::unarchive::UnvalidatedUnarchiveTodoInput;
-use app::todo::view::ActiveLifecycleView;
-use app::todo::view::ArchivedLifecycleView;
 use app::todo::view::AssigneeSummaryView;
 use app::todo::view::PreviousTodoLifecycleView;
 use app::todo::view::TodoLifecycleView;
@@ -26,7 +22,8 @@ use uuid::Uuid;
 use super::error;
 use super::error::CommandError;
 use super::omissible::Omissible;
-use super::pagination::NextOffsetOutOfRange;
+use super::pagination::ListResponse;
+use super::pagination::Pagination;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -388,54 +385,11 @@ impl From<&TodoReadView> for GetTodoResponse {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListActiveTodosResponse {
-    items: Vec<TodoRead>,
-    next_offset: Option<u32>,
-}
-
-impl TryFrom<&Page<TodoReadView<ActiveLifecycleView>>> for ListActiveTodosResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<TodoReadView<ActiveLifecycleView>>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
-    }
-}
-
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListArchivedTodosRequest {
-    limit: u32,
-    offset: u32,
-}
-
-impl From<ListArchivedTodosRequest> for UnvalidatedListQuery {
-    fn from(request: ListArchivedTodosRequest) -> Self {
-        Self {
-            limit: request.limit.try_into().unwrap_or(usize::MAX),
-            offset: request.offset.try_into().unwrap_or(usize::MAX),
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListArchivedTodosResponse {
-    items: Vec<TodoRead>,
-    next_offset: Option<u32>,
-}
-
-impl TryFrom<&Page<TodoReadView<ArchivedLifecycleView>>> for ListArchivedTodosResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<TodoReadView<ArchivedLifecycleView>>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
-    }
+    #[serde(default)]
+    pagination: Pagination,
 }
 
 #[tauri::command]
@@ -535,9 +489,9 @@ pub(crate) async fn get_todo(
 #[tracing::instrument(skip_all)]
 pub(crate) async fn list_active_todos(
     app: State<'_, App>,
-) -> Result<ListActiveTodosResponse, CommandError> {
+) -> Result<ListResponse<TodoRead>, CommandError> {
     let page = app.list_active_todos().await.map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[tauri::command]
@@ -546,12 +500,13 @@ pub(crate) async fn list_active_todos(
 pub(crate) async fn list_archived_todos(
     app: State<'_, App>,
     request: ListArchivedTodosRequest,
-) -> Result<ListArchivedTodosResponse, CommandError> {
+) -> Result<ListResponse<TodoRead>, CommandError> {
+    let ListArchivedTodosRequest { pagination } = request;
     let page = app
-        .list_archived_todos(request.into())
+        .list_archived_todos(pagination.into())
         .await
         .map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[cfg(test)]

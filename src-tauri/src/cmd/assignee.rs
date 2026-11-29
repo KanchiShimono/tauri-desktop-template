@@ -4,8 +4,6 @@ use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
 use app::assignee::rename::UnvalidatedRenameAssigneeInput;
 use app::assignee::view::AssigneeLifecycleView;
 use app::assignee::view::AssigneeView;
-use app::pagination::Page;
-use app::pagination::UnvalidatedListQuery;
 use serde::Deserialize;
 use serde::Serialize;
 use specta::Type;
@@ -14,7 +12,8 @@ use uuid::Uuid;
 
 use super::error;
 use super::error::CommandError;
-use super::pagination::NextOffsetOutOfRange;
+use super::pagination::ListResponse;
+use super::pagination::Pagination;
 use super::timestamp::Timestamp;
 use crate::App;
 
@@ -176,34 +175,8 @@ impl From<&AssigneeView> for GetAssigneeResponse {
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListActiveAssigneesRequest {
-    limit: u32,
-    offset: u32,
-}
-
-impl From<ListActiveAssigneesRequest> for UnvalidatedListQuery {
-    fn from(request: ListActiveAssigneesRequest) -> Self {
-        Self {
-            limit: request.limit.try_into().unwrap_or(usize::MAX),
-            offset: request.offset.try_into().unwrap_or(usize::MAX),
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Type)]
-pub(crate) struct ListActiveAssigneesResponse {
-    items: Vec<Assignee>,
-    next_offset: Option<u32>,
-}
-
-impl TryFrom<&Page<AssigneeView>> for ListActiveAssigneesResponse {
-    type Error = NextOffsetOutOfRange;
-
-    fn try_from(page: &Page<AssigneeView>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset().map(TryInto::try_into).transpose()?,
-        })
-    }
+    #[serde(default)]
+    pagination: Pagination,
 }
 
 #[tauri::command]
@@ -265,12 +238,13 @@ pub(crate) async fn get_assignee(
 pub(crate) async fn list_active_assignees(
     app: State<'_, App>,
     request: ListActiveAssigneesRequest,
-) -> Result<ListActiveAssigneesResponse, CommandError> {
+) -> Result<ListResponse<Assignee>, CommandError> {
+    let ListActiveAssigneesRequest { pagination } = request;
     let page = app
-        .list_active_assignees(request.into())
+        .list_active_assignees(pagination.into())
         .await
         .map_err(error::report)?;
-    (&page).try_into().map_err(error::report)
+    Ok((&page).into())
 }
 
 #[cfg(test)]

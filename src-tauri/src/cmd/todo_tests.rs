@@ -1,16 +1,8 @@
-use app::pagination::ListQuery;
-use app::pagination::Page;
-use app::pagination::UnvalidatedListQuery;
 use app::presence::Presence;
 use app::todo::change_status::TodoStatusInput;
 use app::todo::change_status::UnvalidatedChangeTodoStatusInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
-use app::todo::view::ActiveLifecycleView;
-use app::todo::view::ArchivedLifecycleView;
-use app::todo::view::TodoReadView;
 use app::todo::view::TodoStatusView;
-use domain::todo::StatusKind;
-use domain::todo::Todo;
 use jiff::Timestamp;
 use serde_json::Value;
 use serde_json::json;
@@ -19,9 +11,6 @@ use uuid::Uuid;
 use super::ChangeTodoStatusRequest;
 use super::CreateTodoRequest;
 use super::EditTodoRequest;
-use super::ListActiveTodosResponse;
-use super::ListArchivedTodosRequest;
-use super::ListArchivedTodosResponse;
 use super::TodoStatus;
 
 fn edit(request: Value) -> UnvalidatedEditTodoInput {
@@ -118,46 +107,4 @@ fn the_status_is_named_in_snake_case() {
 
         assert_eq!(input.status, expected);
     }
-}
-
-#[test]
-fn a_list_request_keeps_its_limit_and_offset() {
-    let request = json!({ "limit": 20, "offset": 40 });
-    let request: ListArchivedTodosRequest = serde_json::from_value(request).expect("valid request");
-
-    let query = UnvalidatedListQuery::from(request);
-
-    assert_eq!((query.limit, query.offset), (20, 40));
-}
-
-#[test]
-fn a_next_offset_beyond_the_wire_format_is_an_error() {
-    let Ok(next_offset) = usize::try_from(u64::from(u32::MAX) + 1) else {
-        return;
-    };
-    let query = ListQuery::try_new(1, next_offset - 1).expect("valid query");
-    let todos = [1, 2].map(|id| {
-        Todo::new(
-            Uuid::from_u128(id).into(),
-            "Task".parse().expect("valid title"),
-            None,
-            None,
-            None,
-            Timestamp::UNIX_EPOCH,
-        )
-        .change_status(StatusKind::InProgress, Timestamp::UNIX_EPOCH)
-    });
-
-    let active = todos
-        .each_ref()
-        .map(|todo| TodoReadView::<ActiveLifecycleView>::new(todo, None).expect("active todo"));
-    let page = Page::from_lookahead(query, active.into()).expect("active page");
-    assert!(ListActiveTodosResponse::try_from(&page).is_err());
-
-    let archived = todos.map(|todo| {
-        let todo = todo.archive(Timestamp::UNIX_EPOCH);
-        TodoReadView::<ArchivedLifecycleView>::new(&todo, None).expect("archived todo")
-    });
-    let page = Page::from_lookahead(query, archived.into()).expect("archived page");
-    assert!(ListArchivedTodosResponse::try_from(&page).is_err());
 }

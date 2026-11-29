@@ -8,7 +8,7 @@ export const commands = {
 	createAssignee: (request: CreateAssigneeRequest, options?: InvokeOptions) => __TAURI_INVOKE<CreateAssigneeResponse>("create_assignee", { request }, options),
 	deleteAssignee: (request: DeleteAssigneeRequest, options?: InvokeOptions) => __TAURI_INVOKE<DeleteAssigneeResponse>("delete_assignee", { request }, options),
 	getAssignee: (request: GetAssigneeRequest, options?: InvokeOptions) => __TAURI_INVOKE<GetAssigneeResponse>("get_assignee", { request }, options),
-	listActiveAssignees: (request: ListActiveAssigneesRequest, options?: InvokeOptions) => __TAURI_INVOKE<ListActiveAssigneesResponse>("list_active_assignees", { request }, options),
+	listActiveAssignees: (request: ListActiveAssigneesRequest, options?: InvokeOptions) => __TAURI_INVOKE<ListResponse<Assignee>>("list_active_assignees", { request }, options),
 	renameAssignee: (request: RenameAssigneeRequest, options?: InvokeOptions) => __TAURI_INVOKE<RenameAssigneeResponse>("rename_assignee", { request }, options),
 	archiveTodo: (request: ArchiveTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveTodoResponse>("archive_todo", { request }, options),
 	changeTodoStatus: (request: ChangeTodoStatusRequest, options?: InvokeOptions) => __TAURI_INVOKE<ChangeTodoStatusResponse>("change_todo_status", { request }, options),
@@ -16,8 +16,8 @@ export const commands = {
 	deleteTodo: (request: DeleteTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<DeleteTodoResponse>("delete_todo", { request }, options),
 	editTodo: (request: EditTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<EditTodoResponse>("edit_todo", { request }, options),
 	getTodo: (request: GetTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<GetTodoResponse>("get_todo", { request }, options),
-	listActiveTodos: (options?: InvokeOptions) => __TAURI_INVOKE<ListActiveTodosResponse>("list_active_todos", undefined, options),
-	listArchivedTodos: (request: ListArchivedTodosRequest, options?: InvokeOptions) => __TAURI_INVOKE<ListArchivedTodosResponse>("list_archived_todos", { request }, options),
+	listActiveTodos: (options?: InvokeOptions) => __TAURI_INVOKE<ListResponse<TodoRead>>("list_active_todos", undefined, options),
+	listArchivedTodos: (request: ListArchivedTodosRequest, options?: InvokeOptions) => __TAURI_INVOKE<ListResponse<TodoRead>>("list_archived_todos", { request }, options),
 	unarchiveTodo: (request: UnarchiveTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<UnarchiveTodoResponse>("unarchive_todo", { request }, options),
 };
 
@@ -127,28 +127,23 @@ export type GetTodoResponse = {
 };
 
 export type ListActiveAssigneesRequest = {
-	limit: number,
-	offset: number,
-};
-
-export type ListActiveAssigneesResponse = {
-	items: Assignee[],
-	next_offset: number | null,
-};
-
-export type ListActiveTodosResponse = {
-	items: TodoRead[],
-	next_offset: number | null,
+	pagination?: Pagination,
 };
 
 export type ListArchivedTodosRequest = {
-	limit: number,
-	offset: number,
+	pagination?: Pagination,
 };
 
-export type ListArchivedTodosResponse = {
-	items: TodoRead[],
+export type ListResponse<T> = {
+	items: T[],
 	next_offset: number | null,
+};
+
+export type Pagination = {
+	/**  Maximum number of resources to return. */
+	limit?: number,
+	/**  Number of resources to skip. */
+	offset?: number,
 };
 
 export type PreviousTodoLifecycle = { kind: "active" } | { kind: "archived"; archived_at: Timestamp };
