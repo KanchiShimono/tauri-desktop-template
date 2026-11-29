@@ -2198,7 +2198,6 @@ name = "kanban"
 version = "0.0.1"
 dependencies = [
  "app",
- "domain",
  "jiff 1.0.1",
  "macros",
  "serde",
@@ -2210,8 +2209,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tauri-specta",
- "thiserror 2.0.21",
- "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
