@@ -1,9 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { Empty } from "@/components/ui/empty";
+import { TodoPage } from "@/features/todos/components/todo-page";
 
 export const Route = createFileRoute("/")({ component: TodoPage });
-
-function TodoPage() {
-  return <Empty />;
-}
