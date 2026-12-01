@@ -11,7 +11,7 @@ function RootLayout() {
     <TooltipProvider>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <SidebarPageHeader />
           <Outlet />
         </SidebarInset>
