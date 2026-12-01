@@ -1,9 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { Empty } from "@/components/ui/empty";
+import { AssigneesPage } from "@/features/assignees/components/assignees-page";
 
 export const Route = createFileRoute("/assignees")({ component: AssigneesPage });
-
-function AssigneesPage() {
-  return <Empty />;
-}
