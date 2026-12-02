@@ -206,6 +206,10 @@ async fn save(store: &Store, todo: &Todo) -> Todo {
     saved
 }
 
+fn todo_ids(todos: &[TodoReadView<impl TodoReadLifecycle>]) -> Vec<u128> {
+    todos.iter().map(|todo| todo.id().as_u128()).collect()
+}
+
 #[sqlx::test]
 async fn a_saved_todo_is_found_by_its_id_and_saving_again_replaces_every_column() {
     let store = test_db::store().await;
@@ -254,36 +258,22 @@ async fn only_an_undeleted_todo_is_loaded() {
 }
 
 #[sqlx::test]
-async fn the_active_board_returns_all_todos_in_creation_order_without_a_continuation() {
+async fn the_active_board_lists_only_active_todos_in_creation_and_id_order() {
     let store = test_db::store().await;
-    let count = u128::from(ListQuery::MAX_LIMIT) + 1;
     let mut uow = store.begin().await.expect("begin");
-    for id in (1..=count).rev() {
-        let created_at = if id == 1 { at(2) } else { at(1) };
-        let todo = todo_created_at(id, created_at);
-        uow.save(&todo.into_any()).await.expect("save active todo");
-    }
     for todo in [
-        todo_created_at(count + 1, at(0))
-            .archive(at(1).into())
-            .into_any(),
-        todo_created_at(count + 2, at(0)).delete(at(1)).into_any(),
+        todo_created_at(3, at(1)).into_any(),
+        todo_created_at(1, at(2)).into_any(),
+        todo_created_at(2, at(1)).into_any(),
+        todo_created_at(4, at(0)).archive(at(1).into()).into_any(),
+        todo_created_at(5, at(0)).delete(at(1)).into_any(),
     ] {
-        uow.save(&todo).await.expect("save inactive todo");
+        uow.save(&todo).await.expect("save todo");
     }
     uow.commit().await.expect("commit");
 
-    let app = App::new(store, SystemClock, UuidV7Generator);
-    let page = app.list_active_todos().await.expect("query");
-    let ids: Vec<_> = page.items().iter().map(TodoReadView::id).collect();
-    assert_eq!(
-        ids,
-        (2..=count)
-            .chain([1])
-            .map(Uuid::from_u128)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(page.next_offset(), None);
+    let todos = store.list_active().await.expect("query active todos");
+    assert_eq!(todo_ids(&todos), [2, 3, 1]);
 }
 
 #[sqlx::test]

@@ -4,9 +4,15 @@ use std::process;
 
 use app::clock::SystemClock;
 use app::id::UuidV7Generator;
+use app::port::UnitOfWork;
+use app::port::UnitOfWorkFactory;
+use app::port::todo::Repository;
+use domain::todo::Todo;
+use jiff::Timestamp;
 use serde_json::Value;
 use serde_json::json;
 use specta_typescript::Typescript;
+use store_sqlite::store::Store;
 use store_sqlite::test_db;
 use tauri::Manager;
 use tauri::WebviewWindow;
@@ -19,6 +25,7 @@ use tauri::test;
 use tauri::test::INVOKE_KEY;
 use tauri::test::MockRuntime;
 use tauri::webview::InvokeRequest;
+use uuid::Uuid;
 
 use crate::App;
 
@@ -45,7 +52,10 @@ fn bindings_are_up_to_date() {
 }
 
 fn window() -> WebviewWindow<MockRuntime> {
-    let store = async_runtime::block_on(test_db::store());
+    window_with_store(async_runtime::block_on(test_db::store()))
+}
+
+fn window_with_store(store: Store) -> WebviewWindow<MockRuntime> {
     let app = test::mock_builder()
         .invoke_handler(super::builder().invoke_handler())
         .build(test::mock_context(test::noop_assets()))
@@ -253,6 +263,36 @@ fn an_assignee_round_trips_through_ipc() {
     )
     .expect("deleted");
     assert_eq!(deleted["assignee"]["lifecycle"]["kind"], "deleted");
+}
+
+#[test]
+fn the_board_returns_more_than_one_hundred_todos_in_one_response() {
+    let expected_ids: Vec<_> = (1..=101).map(Uuid::from_u128).collect();
+    let store = async_runtime::block_on(async {
+        let store = test_db::store().await;
+        let mut uow = store.begin().await.expect("begin seeding the board");
+        for &id in &expected_ids {
+            let todo = Todo::new(
+                id.into(),
+                "Task".parse().expect("valid title"),
+                None,
+                None,
+                None,
+                Timestamp::UNIX_EPOCH.into(),
+            );
+            uow.save(&todo.into_any()).await.expect("store active todo");
+        }
+        uow.commit().await.expect("commit board todos");
+        store
+    });
+    let window = window_with_store(store);
+    let page = invoke(&window, "list_active_todos", json!({})).expect("whole board");
+    let items = page["items"].as_array().expect("board items");
+    assert_eq!(items.len(), expected_ids.len());
+    for (item, id) in items.iter().zip(expected_ids) {
+        assert_eq!(item["id"], json!(id));
+    }
+    assert_eq!(page.get("next_offset"), Some(&Value::Null));
 }
 
 #[test]
