@@ -5,7 +5,7 @@ mod pagination;
 mod timestamp;
 mod todo;
 
-use app::pagination::ListQuery;
+use app::pagination::PageLimit;
 use tauri::Runtime;
 use tauri_specta::Builder;
 use tauri_specta::ErrorHandlingMode;
@@ -31,7 +31,7 @@ pub(crate) fn builder<R: Runtime>() -> Builder<R> {
             todo::unarchive_todo,
         ])
         .typ::<CommandError>()
-        .constant("MAX_LIST_LIMIT", ListQuery::MAX_LIMIT)
+        .constant("MAX_LIST_LIMIT", PageLimit::MAX)
         .error_handling(ErrorHandlingMode::Throw)
         .disable_serde_phases()
 }

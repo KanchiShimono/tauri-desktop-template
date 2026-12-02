@@ -6,6 +6,42 @@ use crate::error::FieldViolation;
 use crate::error::Violations;
 use crate::port::PortError;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PageLimit(u8);
+
+impl PageLimit {
+    pub const MAX: u8 = 100;
+
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    pub fn get_with_lookahead(self) -> u16 {
+        u16::from(self.0) + 1
+    }
+}
+
+impl Default for PageLimit {
+    fn default() -> Self {
+        Self(50)
+    }
+}
+
+impl TryFrom<u32> for PageLimit {
+    type Error = ListQueryError;
+
+    fn try_from(limit: u32) -> Result<Self, Self::Error> {
+        match u8::try_from(limit) {
+            Ok(0) => Err(ListQueryError::ZeroLimit),
+            Ok(value) if value <= Self::MAX => Ok(Self(value)),
+            _ => Err(ListQueryError::LimitTooLarge {
+                limit,
+                maximum: Self::MAX.into(),
+            }),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct UnvalidatedListQuery {
     pub limit: u32,

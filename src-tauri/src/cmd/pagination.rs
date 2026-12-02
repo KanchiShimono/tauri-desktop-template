@@ -1,6 +1,7 @@
 use std::fmt;
 
 use app::pagination::Page;
+use app::pagination::PageLimit;
 use app::pagination::UnvalidatedListQuery;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -49,7 +50,7 @@ impl<'de> Deserialize<'de> for Pagination {
 impl Default for Pagination {
     fn default() -> Self {
         Self {
-            limit: 50,
+            limit: PageLimit::default().get().into(),
             offset: 0,
         }
     }

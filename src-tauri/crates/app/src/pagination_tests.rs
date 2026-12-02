@@ -3,16 +3,18 @@ use crate::error::ErrorInfo;
 use crate::pagination::ListError;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
+use crate::pagination::PageLimit;
 use crate::pagination::UnvalidatedListQuery;
 use crate::port::PortError;
 
 #[test]
-fn list_query_accepts_its_valid_boundaries() {
-    assert_eq!(ListQuery::try_new(1, 0).map(ListQuery::limit), Ok(1));
-    assert_eq!(
-        ListQuery::try_new(ListQuery::MAX_LIMIT, u32::MAX).map(ListQuery::offset),
-        Ok(u32::MAX)
-    );
+fn the_limit_is_bounded_and_fetches_one_more_row() {
+    assert_eq!(PageLimit::default().get(), 50);
+    for (requested, fetch) in [(1, 2), (50, 51), (100, 101)] {
+        let limit = PageLimit::try_from(requested).expect("valid limit");
+        assert_eq!(u32::from(limit.get()), requested);
+        assert_eq!(limit.get_with_lookahead(), fetch);
+    }
 }
 
 #[test]
