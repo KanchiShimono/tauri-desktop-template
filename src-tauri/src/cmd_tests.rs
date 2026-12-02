@@ -323,3 +323,30 @@ fn a_malformed_request_rejects_with_a_message() {
         assert!(rejection.is_string(), "{cmd}: {rejection}");
     }
 }
+
+#[test]
+fn list_commands_report_which_object_is_expected() {
+    let window = window();
+
+    for (cmd, request, expected) in [
+        (
+            "list_active_assignees",
+            json!([{}]),
+            "expected a list request object",
+        ),
+        (
+            "list_archived_todos",
+            json!([{}]),
+            "expected a list request object",
+        ),
+        (
+            "list_archived_todos",
+            json!({ "pagination": [] }),
+            "expected a pagination object",
+        ),
+    ] {
+        let error = invoke(&window, cmd, json!({ "request": request })).expect_err("array input");
+        let message = error.as_str().expect("IPC deserialization error message");
+        assert!(message.contains(expected), "{cmd}: {message}");
+    }
+}

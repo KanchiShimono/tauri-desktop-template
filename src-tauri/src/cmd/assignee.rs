@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::error;
 use super::error::CommandError;
+use super::pagination;
 use super::pagination::ListResponse;
 use super::pagination::Pagination;
 use super::timestamp::Timestamp;
@@ -173,10 +174,16 @@ impl From<&AssigneeView> for GetAssigneeResponse {
 }
 
 #[derive(Debug, Deserialize, Type)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub(crate) struct ListActiveAssigneesRequest {
     #[serde(default)]
     pagination: Pagination,
+}
+
+pagination::deserialize_as_object! {
+    impl Deserialize for ListActiveAssigneesRequest {
+        expecting = "a list request object";
+    }
 }
 
 #[tauri::command]
