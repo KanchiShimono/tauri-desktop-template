@@ -132,22 +132,39 @@ impl AppError for ListError {
     }
 }
 
-/// An ordered list and the offset of its next page, if any.
+/// An ordered collection and the position of its last returned item if more rows exist.
 #[derive(Debug, Eq, PartialEq)]
-pub struct Page<T> {
+pub struct Page<T, C = u32> {
     items: Vec<T>,
-    next_offset: Option<u32>,
+    next_cursor: Option<C>,
 }
 
-impl<T> Page<T> {
-    /// A complete collection, including unpaged collections larger than a page limit.
+impl<T, C> Page<T, C> {
     pub(crate) fn complete(items: Vec<T>) -> Self {
         Self {
             items,
-            next_offset: None,
+            next_cursor: None,
         }
     }
 
+    pub fn items(&self) -> &[T] {
+        &self.items
+    }
+
+    pub fn next_cursor(&self) -> Option<&C> {
+        self.next_cursor.as_ref()
+    }
+
+    #[must_use]
+    pub(crate) fn map<U>(self, f: impl FnMut(T) -> U) -> Page<U, C> {
+        Page {
+            items: self.items.into_iter().map(f).collect(),
+            next_cursor: self.next_cursor,
+        }
+    }
+}
+
+impl<T> Page<T, u32> {
     /// The query must fetch up to one row beyond its limit to distinguish a full last page.
     pub fn from_lookahead(query: ListQuery, mut rows: Vec<T>) -> Result<Self, NextOffsetOverflow> {
         let page_len = (0..query.limit()).zip(&rows).count();
@@ -165,24 +182,12 @@ impl<T> Page<T> {
         rows.truncate(page_len);
         Ok(Self {
             items: rows,
-            next_offset: Some(next_offset),
+            next_cursor: Some(next_offset),
         })
     }
 
-    pub fn items(&self) -> &[T] {
-        &self.items
-    }
-
     pub fn next_offset(&self) -> Option<u32> {
-        self.next_offset
-    }
-
-    #[must_use]
-    pub(crate) fn map<U>(self, f: impl FnMut(T) -> U) -> Page<U> {
-        Page {
-            items: self.items.into_iter().map(f).collect(),
-            next_offset: self.next_offset,
-        }
+        self.next_cursor().copied()
     }
 }
 

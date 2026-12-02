@@ -57,9 +57,9 @@ impl<L: LifecycleState> From<&Assignee<L>> for AssigneeView {
     }
 }
 
-impl<L: LifecycleState> From<Page<Assignee<L>>> for Page<AssigneeView> {
-    fn from(page: Page<Assignee<L>>) -> Self {
-        page.map(|assignee| AssigneeView::from(&assignee))
+impl<L: LifecycleState, C> From<Page<Assignee<L>, C>> for Page<AssigneeView, C> {
+    fn from(page: Page<Assignee<L>, C>) -> Self {
+        page.map(|assignee| (&assignee).into())
     }
 }
 
