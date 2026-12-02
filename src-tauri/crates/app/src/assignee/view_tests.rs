@@ -4,8 +4,9 @@ use uuid::Uuid;
 
 use crate::assignee::view::AssigneeLifecycleView;
 use crate::assignee::view::AssigneeView;
-use crate::pagination::ListQuery;
+use crate::pagination::AssigneeCursor;
 use crate::pagination::Page;
+use crate::pagination::PageLimit;
 
 #[test]
 fn active_and_deleted_views_preserve_the_recorded_fields() {
@@ -39,18 +40,12 @@ fn assignee_list_views_keep_the_query_order_and_continuation() {
             Timestamp::UNIX_EPOCH.into(),
         )
     });
-    let expected_active = [AssigneeView::from(&first), AssigneeView::from(&second)];
-    let deleted_at = Timestamp::new(3, 1).expect("valid deletion time");
-    let deleted = second.clone().delete(deleted_at);
-    let expected_deleted = [AssigneeView::from(&deleted)];
-    let query = ListQuery::try_new(2, 4).expect("valid page");
-    let active = Page::from_lookahead(query, vec![first, second, extra]).expect("valid page");
+    let expected = [AssigneeView::from(&first), AssigneeView::from(&second)];
+    let limit = PageLimit::try_from(2).expect("valid limit");
+    let cursor = AssigneeCursor::from(&second);
+    let page = Page::from_lookahead(limit, vec![first, second, extra]);
 
-    let active_views = Page::<AssigneeView>::from(active);
-    assert_eq!(active_views.items(), expected_active);
-    assert_eq!(active_views.next_offset(), Some(6));
-
-    let deleted_views = Page::<AssigneeView>::from(Page::complete(vec![deleted]));
-    assert_eq!(deleted_views.items(), expected_deleted);
-    assert_eq!(deleted_views.next_offset(), None);
+    let views = Page::<AssigneeView, _>::from(page);
+    assert_eq!(views.items(), expected);
+    assert_eq!(views.next_cursor(), Some(&cursor));
 }

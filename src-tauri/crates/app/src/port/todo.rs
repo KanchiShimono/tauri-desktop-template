@@ -4,6 +4,7 @@ use domain::todo::Todo;
 use domain::todo::TodoId;
 use domain::todo::Undeleted;
 
+use crate::pagination::ArchivedTodoCursor;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
 use crate::port::PortError;
@@ -27,8 +28,10 @@ pub trait Query: Send + Sync {
     /// One page of undeleted, archived Todos ordered by archive time and ID, both descending.
     fn list_archived(
         &self,
-        query: ListQuery,
-    ) -> impl Future<Output = Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError>> + Send;
+        query: ListQuery<ArchivedTodoCursor>,
+    ) -> impl Future<
+        Output = Result<Page<TodoReadView<ArchivedLifecycleView>, ArchivedTodoCursor>, PortError>,
+    > + Send;
 }
 
 pub trait Repository: UnitOfWork {

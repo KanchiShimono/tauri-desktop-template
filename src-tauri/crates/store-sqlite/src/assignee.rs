@@ -1,3 +1,4 @@
+use app::pagination::AssigneeCursor;
 use app::pagination::ListQuery;
 use app::pagination::Page;
 use app::port::PortError;
@@ -15,7 +16,6 @@ use uuid::Uuid;
 use uuid::fmt::Hyphenated;
 
 use crate::error;
-use crate::pagination::LimitOffset;
 use crate::store::Store;
 use crate::timestamp::SqliteTimestamp;
 use crate::unit_of_work::UnitOfWork;
@@ -84,6 +84,14 @@ impl From<AssigneeRowError> for PortError {
     }
 }
 
+const LIST_ACTIVE_FIRST: &str = "SELECT * FROM assignees
+    WHERE deleted_at IS NULL
+    ORDER BY created_at ASC, id ASC LIMIT ?1";
+
+const LIST_ACTIVE_AFTER: &str = "SELECT * FROM assignees
+    WHERE deleted_at IS NULL AND (created_at, id) > (?1, ?2)
+    ORDER BY created_at ASC, id ASC LIMIT ?3";
+
 impl Query for Store {
     async fn find(&self, id: AssigneeId) -> Result<Option<Assignee>, PortError> {
         let row = sqlx::query_as::<_, AssigneeRow>("SELECT * FROM assignees WHERE id = ?")
@@ -94,24 +102,26 @@ impl Query for Store {
         Ok(row.map(Assignee::try_from).transpose()?)
     }
 
-    async fn list_active(&self, query: ListQuery) -> Result<Page<Assignee<Active>>, PortError> {
-        let LimitOffset { limit, offset } = query.into();
-        let rows = sqlx::query_as::<_, AssigneeRow>(
-            "SELECT * FROM assignees
-             WHERE deleted_at IS NULL
-             ORDER BY created_at, id
-             LIMIT ? OFFSET ?",
-        )
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(self.pool())
-        .await
-        .map_err(error::into_port_error)?;
+    async fn list_active(
+        &self,
+        query: ListQuery<AssigneeCursor>,
+    ) -> Result<Page<Assignee<Active>, AssigneeCursor>, PortError> {
+        let statement = match query.cursor() {
+            None => sqlx::query_as::<_, AssigneeRow>(LIST_ACTIVE_FIRST),
+            Some(cursor) => sqlx::query_as::<_, AssigneeRow>(LIST_ACTIVE_AFTER)
+                .bind(SqliteTimestamp::from(cursor.created_at()))
+                .bind(Uuid::from(cursor.id()).hyphenated()),
+        };
+        let rows = statement
+            .bind(i64::from(query.limit().get_with_lookahead()))
+            .fetch_all(self.pool())
+            .await
+            .map_err(error::into_port_error)?;
         let assignees = rows
             .into_iter()
             .map(Assignee::try_from)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Page::from_lookahead(query, assignees)?)
+        Ok(Page::from_lookahead(query.limit(), assignees))
     }
 }
 

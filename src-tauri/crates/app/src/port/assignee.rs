@@ -2,6 +2,7 @@ use domain::assignee::Active;
 use domain::assignee::Assignee;
 use domain::assignee::AssigneeId;
 
+use crate::pagination::AssigneeCursor;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
 use crate::port::PortError;
@@ -16,8 +17,8 @@ pub trait Query: Send + Sync {
     /// One page of active assignees in a deterministic order with a unique tie-breaker.
     fn list_active(
         &self,
-        query: ListQuery,
-    ) -> impl Future<Output = Result<Page<Assignee<Active>>, PortError>> + Send;
+        query: ListQuery<AssigneeCursor>,
+    ) -> impl Future<Output = Result<Page<Assignee<Active>, AssigneeCursor>, PortError>> + Send;
 }
 
 pub trait Repository: UnitOfWork {

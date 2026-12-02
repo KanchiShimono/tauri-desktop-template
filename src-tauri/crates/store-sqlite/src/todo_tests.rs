@@ -4,7 +4,9 @@ use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
 use app::assignee::rename::UnvalidatedRenameAssigneeInput;
 use app::clock::SystemClock;
 use app::id::UuidV7Generator;
+use app::pagination::ArchivedTodoCursor;
 use app::pagination::ListQuery;
+use app::pagination::PageLimit;
 use app::port;
 use app::port::PortError;
 use app::port::UnitOfWork;
@@ -279,41 +281,69 @@ async fn the_active_board_lists_only_active_todos_in_creation_and_id_order() {
 #[sqlx::test]
 async fn archived_todos_are_paged_from_the_latest_archive_with_the_id_as_tie_breaker() {
     let store = test_db::store().await;
-    let ordered = [(1, at(9)), (3, at(8)), (2, at(8))];
-    for (id, archived_at) in ordered {
-        save(
-            &store,
-            &todo_created_at(id, at(0))
-                .archive(archived_at.into())
-                .into_any(),
-        )
-        .await;
+    let [newest, boundary, next, oldest] = [(1, 2), (5, 1), (2, 1), (8, 0)]
+        .map(|(id, second)| todo_created_at(id, at(0)).archive(at(second).into()));
+    for todo in [&oldest, &next, &boundary, &newest] {
+        save(&store, &todo.clone().into_any()).await;
     }
     save(&store, &todo_created_at(4, at(0)).into_any()).await;
-    let deleted = todo_created_at(5, at(0))
-        .archive(at(10).into())
-        .delete(at(11));
+    let deleted = todo_created_at(6, at(0))
+        .archive(at(3).into())
+        .delete(at(4));
     save(&store, &deleted.into_any()).await;
 
-    let expected = ordered.map(|(id, time)| (Uuid::from_u128(id), time.into()));
-    for (limit, offset, range, next_offset) in [
-        (2, 0, 0..2, Some(2)),
-        (2, 2, 2..3, None),
-        (2, u32::MAX, 3..3, None),
-    ] {
-        let query = ListQuery::try_new(limit, offset).expect("valid query");
-        let page = store.list_archived(query).await.expect("query");
-        let items = page
-            .items()
-            .iter()
-            .map(|view| (view.id(), view.lifecycle().archived_at()))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            (items.as_slice(), page.next_offset()),
-            (&expected[range], next_offset),
-            "limit {limit}, offset {offset}"
-        );
-    }
+    let first = store
+        .list_archived(ListQuery::new(PageLimit::try_from(2).expect("limit"), None))
+        .await
+        .expect("first page");
+    assert_eq!(todo_ids(first.items()), [1, 5]);
+    let first_cursor = first.next_cursor().copied();
+    assert_eq!(
+        first_cursor,
+        Some(ArchivedTodoCursor::from(&first.items()[1]))
+    );
+
+    let restored = boundary.unarchive();
+    save(&store, &restored.clone().into_any()).await;
+    let one = PageLimit::try_from(1).expect("limit");
+    let second_query = ListQuery::new(one, first_cursor);
+    let second = store
+        .list_archived(second_query)
+        .await
+        .expect("continue after restore");
+    assert_eq!(todo_ids(second.items()), [2]);
+    let second_cursor = second.next_cursor().copied();
+    assert_eq!(
+        second_cursor,
+        Some(ArchivedTodoCursor::from(&second.items()[0]))
+    );
+
+    save(&store, &restored.archive(at(4).into()).into_any()).await;
+    assert_eq!(
+        store
+            .list_archived(second_query)
+            .await
+            .expect("continue after rearchive"),
+        second
+    );
+    let refreshed = store
+        .list_archived(ListQuery::new(PageLimit::default(), None))
+        .await
+        .expect("refresh");
+    assert_eq!(refreshed.items()[0].id(), Uuid::from_u128(5));
+
+    let last_query = ListQuery::new(one, second_cursor);
+    let last = store.list_archived(last_query).await.expect("third page");
+    assert_eq!(todo_ids(last.items()), [8]);
+    assert_eq!(last.next_cursor(), None);
+
+    save(&store, &oldest.delete(at(5)).into_any()).await;
+    let empty = store
+        .list_archived(last_query)
+        .await
+        .expect("continue after deletion");
+    assert!(empty.items().is_empty());
+    assert_eq!(empty.next_cursor(), None);
 }
 
 #[sqlx::test]
@@ -363,7 +393,7 @@ async fn todo_queries_show_renamed_assignees_and_cleared_assignments() {
         active.iter().map(assignment).collect::<Vec<_>>(),
         [(1, ada), (2, grace), (3, None)]
     );
-    let query = ListQuery::try_new(3, 0).expect("valid query");
+    let query = ListQuery::new(PageLimit::try_from(3).expect("limit"), None);
     let archived = store.list_archived(query).await.expect("archived todos");
     assert_eq!(
         archived.items().iter().map(assignment).collect::<Vec<_>>(),
@@ -392,7 +422,7 @@ async fn an_invalid_name_or_a_reference_to_a_deleted_assignee_is_a_backend_error
     for todo in [&active, &archived] {
         save(&store, todo).await;
     }
-    let page = ListQuery::try_new(1, 0).expect("valid query");
+    let page = ListQuery::new(PageLimit::try_from(1).expect("limit"), None);
     for update in [
         "UPDATE assignees SET name = 'Ada' || char(10) || 'Lovelace'",
         "UPDATE assignees SET name = 'Ada', deleted_at = created_at",

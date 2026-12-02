@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::assignee::view::AssigneeView;
+use crate::pagination::AssigneeCursor;
 use crate::pagination::ListError;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
@@ -13,8 +14,8 @@ where
     pub async fn list_active_assignees(
         &self,
         query: UnvalidatedListQuery,
-    ) -> Result<Page<AssigneeView>, ListError> {
-        let query = ListQuery::try_from(query)?;
+    ) -> Result<Page<AssigneeView, AssigneeCursor>, ListError> {
+        let query = ListQuery::<AssigneeCursor>::try_from(query)?;
         Ok(self.store.list_active(query).await?.into())
     }
 }

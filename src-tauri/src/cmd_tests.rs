@@ -79,6 +79,29 @@ fn invoke(window: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result
     test::get_ipc_response(window, request).map(|body| body.deserialize().expect("JSON response"))
 }
 
+fn assert_invalid_cursor(window: &WebviewWindow<MockRuntime>, cmd: &str, cursor: &str) {
+    let error = invoke(
+        window,
+        cmd,
+        json!({ "request": { "pagination": { "cursor": cursor } } }),
+    )
+    .expect_err("cursor belongs to the other list");
+    assert_eq!(
+        error,
+        json!({
+            "kind": "invalid_input",
+            "code": "invalid_input",
+            "message": "The input is invalid.",
+            "violations": [{
+                "field": "cursor",
+                "code": "invalid_cursor",
+                "message": "The pagination cursor is invalid.",
+            }],
+        }),
+        "{cmd}"
+    );
+}
+
 #[test]
 fn a_todo_round_trips_through_ipc() {
     let window = window();
@@ -122,13 +145,13 @@ fn a_todo_round_trips_through_ipc() {
     let listed = invoke(&window, "list_active_todos", json!({})).expect("listed");
     let mut read = edited["todo"].clone();
     read["assignee"] = Value::Null;
-    assert_eq!(listed, json!({ "items": [read], "next_offset": null }));
+    assert_eq!(listed, json!({ "items": [read], "next_cursor": null }));
 
     let id = json!({ "request": { "id": todo["id"] } });
     let archived = invoke(&window, "archive_todo", id.clone()).expect("archived");
     let listed = invoke(&window, "list_archived_todos", json!({ "request": {} })).expect("listed");
     read["lifecycle"] = archived["todo"]["lifecycle"].clone();
-    assert_eq!(listed, json!({ "items": [read], "next_offset": null }));
+    assert_eq!(listed, json!({ "items": [read], "next_cursor": null }));
     let deleted = invoke(&window, "delete_todo", id.clone()).expect("deleted");
     assert_eq!(deleted["todo"]["lifecycle"]["kind"], "deleted");
     assert_eq!(
@@ -184,7 +207,18 @@ fn todo_read_responses_expose_the_current_assignee_over_ipc() {
         json!({ "request": { "pagination": { "limit": 1 } } }),
     )
     .expect("first archive page");
-    assert_eq!(page["next_offset"], 1);
+    let cursor = page["next_cursor"].as_str().expect("archive cursor");
+    assert_invalid_cursor(&window, "list_active_assignees", cursor);
+    let last = invoke(
+        &window,
+        "list_archived_todos",
+        json!({ "request": { "pagination": { "limit": 1, "cursor": cursor } } }),
+    )
+    .expect("last archive page");
+    assert_eq!(last["items"].as_array().expect("items").len(), 1);
+    assert_eq!(last["items"][0]["id"], request["request"]["id"]);
+    assert_ne!(last["items"][0]["id"], page["items"][0]["id"]);
+    assert_eq!(last.get("next_cursor"), Some(&Value::Null));
     let todo = &page["items"][0];
     assert_eq!(todo["description"], "Review notes");
     assert_eq!(todo["due_at"], "2026-11-30T15:00:00Z");
@@ -245,15 +279,15 @@ fn an_assignee_round_trips_through_ipc() {
 
     assert_eq!(
         list(json!({})),
-        json!({ "items": [ada, grace], "next_offset": null })
+        json!({ "items": [ada, grace], "next_cursor": null })
     );
+    let first = list(json!({ "pagination": { "limit": 1, "cursor": null } }));
+    assert_eq!(first["items"], json!([ada]));
+    let cursor = first["next_cursor"].as_str().expect("assignee cursor");
+    assert_invalid_cursor(&window, "list_archived_todos", cursor);
     assert_eq!(
-        list(json!({ "pagination": { "limit": 1, "offset": 0 } })),
-        json!({ "items": [ada], "next_offset": 1 })
-    );
-    assert_eq!(
-        list(json!({ "pagination": { "offset": 1 } })),
-        json!({ "items": [grace], "next_offset": null })
+        list(json!({ "pagination": { "cursor": cursor } })),
+        json!({ "items": [grace], "next_cursor": null })
     );
 
     let deleted = invoke(
@@ -292,7 +326,7 @@ fn the_board_returns_more_than_one_hundred_todos_in_one_response() {
     for (item, id) in items.iter().zip(expected_ids) {
         assert_eq!(item["id"], json!(id));
     }
-    assert_eq!(page.get("next_offset"), Some(&Value::Null));
+    assert_eq!(page.get("next_cursor"), Some(&Value::Null));
 }
 
 #[test]
@@ -358,6 +392,18 @@ fn a_malformed_request_rejects_with_a_message() {
         ),
         ("list_archived_todos", json!({ "request": { "limit": 20 } })),
         ("list_archived_todos", json!({})),
+        (
+            "list_active_assignees",
+            json!({ "request": { "pagination": { "offset": 0 } } }),
+        ),
+        (
+            "list_archived_todos",
+            json!({ "request": { "pagination": { "cursor": 7 } } }),
+        ),
+        (
+            "list_archived_todos",
+            json!({ "request": { "pagination": null } }),
+        ),
     ] {
         let rejection = invoke(&window, cmd, args).expect_err("rejected");
         assert!(rejection.is_string(), "{cmd}: {rejection}");

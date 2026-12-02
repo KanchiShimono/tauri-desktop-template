@@ -1,3 +1,4 @@
+use app::pagination::ArchivedTodoCursor;
 use app::pagination::ListQuery;
 use app::pagination::Page;
 use app::port::PortError;
@@ -27,7 +28,6 @@ use uuid::Uuid;
 use uuid::fmt::Hyphenated;
 
 use crate::error;
-use crate::pagination::LimitOffset;
 use crate::store::Store;
 use crate::timestamp::SqliteTimestamp;
 use crate::unit_of_work::UnitOfWork;
@@ -224,6 +224,17 @@ impl TryFrom<TodoReadRow> for TodoReadView<ArchivedLifecycleView> {
     }
 }
 
+const LIST_ARCHIVED_FIRST: &str = "SELECT t.*, a.name AS assignee_name FROM todos AS t
+    LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
+    WHERE t.archived_at IS NOT NULL AND t.deleted_at IS NULL
+    ORDER BY t.archived_at DESC, t.id DESC LIMIT ?1";
+
+const LIST_ARCHIVED_AFTER: &str = "SELECT t.*, a.name AS assignee_name FROM todos AS t
+    LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
+    WHERE t.archived_at IS NOT NULL AND t.deleted_at IS NULL
+      AND (t.archived_at, t.id) < (?1, ?2)
+    ORDER BY t.archived_at DESC, t.id DESC LIMIT ?3";
+
 impl Query for Store {
     async fn find(&self, id: TodoId) -> Result<Option<TodoReadView>, PortError> {
         let row = sqlx::query_as::<_, TodoReadRow>(
@@ -253,26 +264,24 @@ impl Query for Store {
 
     async fn list_archived(
         &self,
-        query: ListQuery,
-    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError> {
-        let LimitOffset { limit, offset } = query.into();
-        let rows = sqlx::query_as::<_, TodoReadRow>(
-            "SELECT t.*, a.name AS assignee_name FROM todos AS t
-             LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
-             WHERE t.archived_at IS NOT NULL AND t.deleted_at IS NULL
-             ORDER BY t.archived_at DESC, t.id DESC
-             LIMIT ? OFFSET ?",
-        )
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(self.pool())
-        .await
-        .map_err(error::into_port_error)?;
+        query: ListQuery<ArchivedTodoCursor>,
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>, ArchivedTodoCursor>, PortError> {
+        let statement = match query.cursor() {
+            None => sqlx::query_as::<_, TodoReadRow>(LIST_ARCHIVED_FIRST),
+            Some(cursor) => sqlx::query_as::<_, TodoReadRow>(LIST_ARCHIVED_AFTER)
+                .bind(SqliteTimestamp::from(cursor.archived_at()))
+                .bind(Uuid::from(cursor.id()).hyphenated()),
+        };
+        let rows = statement
+            .bind(i64::from(query.limit().get_with_lookahead()))
+            .fetch_all(self.pool())
+            .await
+            .map_err(error::into_port_error)?;
         let todos = rows
             .into_iter()
             .map(TodoReadView::try_from)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Page::from_lookahead(query, todos)?)
+        Ok(Page::from_lookahead(query.limit(), todos))
     }
 }
 

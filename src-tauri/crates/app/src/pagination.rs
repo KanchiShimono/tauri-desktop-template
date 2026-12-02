@@ -47,49 +47,42 @@ impl TryFrom<u32> for PageLimit {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct UnvalidatedListQuery {
     pub limit: u32,
-    pub offset: u32,
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ListQuery {
-    limit: u32,
-    offset: u32,
+pub struct ListQuery<C> {
+    limit: PageLimit,
+    cursor: Option<C>,
 }
 
-impl ListQuery {
-    pub const MAX_LIMIT: u32 = 100;
-
-    pub const fn try_new(limit: u32, offset: u32) -> Result<Self, ListQueryError> {
-        if limit == 0 {
-            return Err(ListQueryError::ZeroLimit);
-        }
-        if limit > Self::MAX_LIMIT {
-            return Err(ListQueryError::LimitTooLarge {
-                limit,
-                maximum: Self::MAX_LIMIT,
-            });
-        }
-
-        Ok(Self { limit, offset })
+impl<C> ListQuery<C> {
+    pub const fn new(limit: PageLimit, cursor: Option<C>) -> Self {
+        Self { limit, cursor }
     }
 
-    pub const fn limit(self) -> u32 {
+    pub const fn limit(&self) -> PageLimit {
         self.limit
     }
 
-    pub const fn offset(self) -> u32 {
-        self.offset
+    pub fn cursor(&self) -> Option<&C> {
+        self.cursor.as_ref()
     }
 }
 
-impl TryFrom<UnvalidatedListQuery> for ListQuery {
+impl<C> TryFrom<UnvalidatedListQuery> for ListQuery<C>
+where
+    for<'a> C: TryFrom<&'a str, Error = InvalidCursor>,
+{
     type Error = ListQueryError;
 
-    fn try_from(query: UnvalidatedListQuery) -> Result<Self, Self::Error> {
-        Self::try_new(query.limit, query.offset)
+    fn try_from(input: UnvalidatedListQuery) -> Result<Self, Self::Error> {
+        let limit = PageLimit::try_from(input.limit)?;
+        let cursor = input.cursor.as_deref().map(C::try_from).transpose()?;
+        Ok(Self::new(limit, cursor))
     }
 }
 
@@ -134,7 +127,7 @@ impl AppError for ListError {
 
 /// An ordered collection and the position of its last returned item if more rows exist.
 #[derive(Debug, Eq, PartialEq)]
-pub struct Page<T, C = u32> {
+pub struct Page<T, C = !> {
     items: Vec<T>,
     next_cursor: Option<C>,
 }
@@ -144,6 +137,23 @@ impl<T, C> Page<T, C> {
         Self {
             items,
             next_cursor: None,
+        }
+    }
+
+    /// The query must fetch up to one row beyond its limit to distinguish a full last page.
+    pub fn from_lookahead(limit: PageLimit, mut rows: Vec<T>) -> Self
+    where
+        for<'a> C: From<&'a T>,
+    {
+        let keep = limit.get().into();
+        if rows.len() <= keep {
+            return Self::complete(rows);
+        }
+        rows.truncate(keep);
+        let next_cursor = rows.last().map(Into::into);
+        Self {
+            items: rows,
+            next_cursor,
         }
     }
 
@@ -162,40 +172,6 @@ impl<T, C> Page<T, C> {
             next_cursor: self.next_cursor,
         }
     }
-}
-
-impl<T> Page<T, u32> {
-    /// The query must fetch up to one row beyond its limit to distinguish a full last page.
-    pub fn from_lookahead(query: ListQuery, mut rows: Vec<T>) -> Result<Self, NextOffsetOverflow> {
-        let page_len = (0..query.limit()).zip(&rows).count();
-        if rows.len() == page_len {
-            return Ok(Self::complete(rows));
-        }
-
-        let next_offset = query
-            .offset()
-            .checked_add(query.limit())
-            .ok_or(NextOffsetOverflow {
-                offset: query.offset(),
-                limit: query.limit(),
-            })?;
-        rows.truncate(page_len);
-        Ok(Self {
-            items: rows,
-            next_cursor: Some(next_offset),
-        })
-    }
-
-    pub fn next_offset(&self) -> Option<u32> {
-        self.next_cursor().copied()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
-#[error("next page offset exceeds u32 (offset {offset}, limit {limit})")]
-pub struct NextOffsetOverflow {
-    offset: u32,
-    limit: u32,
 }
 
 #[cfg(test)]

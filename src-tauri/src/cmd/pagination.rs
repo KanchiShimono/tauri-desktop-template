@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use app::pagination::Page;
 use app::pagination::PageLimit;
 use app::pagination::UnvalidatedListQuery;
@@ -40,13 +42,13 @@ macro_rules! deserialize_as_object {
 }
 pub(super) use deserialize_as_object;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Type)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Type)]
 #[serde(remote = "Self", default, deny_unknown_fields)]
 pub(crate) struct Pagination {
     /// Maximum number of resources to return.
     limit: u32,
-    /// Number of resources to skip.
-    offset: u32,
+    /// Opaque continuation returned by the previous page of this list.
+    cursor: Option<String>,
 }
 
 deserialize_as_object! {
@@ -59,7 +61,7 @@ impl Default for Pagination {
     fn default() -> Self {
         Self {
             limit: PageLimit::default().get().into(),
-            offset: 0,
+            cursor: None,
         }
     }
 }
@@ -68,7 +70,7 @@ impl From<Pagination> for UnvalidatedListQuery {
     fn from(value: Pagination) -> Self {
         Self {
             limit: value.limit,
-            offset: value.offset,
+            cursor: value.cursor,
         }
     }
 }
@@ -77,17 +79,17 @@ impl From<Pagination> for UnvalidatedListQuery {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListResponse<T> {
     items: Vec<T>,
-    next_offset: Option<u32>,
+    next_cursor: Option<String>,
 }
 
-impl<'a, V, T> From<&'a Page<V>> for ListResponse<T>
+impl<'a, V, C: Display, T> From<&'a Page<V, C>> for ListResponse<T>
 where
     &'a V: Into<T>,
 {
-    fn from(page: &'a Page<V>) -> Self {
+    fn from(page: &'a Page<V, C>) -> Self {
         Self {
             items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset(),
+            next_cursor: page.next_cursor().map(ToString::to_string),
         }
     }
 }
