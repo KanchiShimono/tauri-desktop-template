@@ -13,6 +13,7 @@ domain = { path = "crates/domain" }
 macros = { path = "crates/macros" }
 store-sqlite = { path = "crates/store-sqlite" }
 
+base64 = "0.23"
 jiff = "1"
 proc-macro2 = "1"
 quote = "1"
@@ -88,6 +89,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 app.workspace = true
+domain.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 macros.workspace = true
 serde = { workspace = true, features = ["derive"] }
