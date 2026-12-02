@@ -19,8 +19,8 @@ const archiveKey = [...queryKeys.todos, "archived"];
 function clientWithCachedLists(assignees: ReadonlyData<Assignee[]> = [ada]) {
   const client = new QueryClient();
   client.setQueryData(activeAssigneesQuery.queryKey, {
-    pages: [{ items: assignees, next_offset: null }],
-    pageParams: [0],
+    pages: [{ items: assignees, next_cursor: null }],
+    pageParams: [null],
   });
   client.setQueryData(boardKey, []);
   client.setQueryData(archiveKey, []);
