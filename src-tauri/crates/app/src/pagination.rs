@@ -1,5 +1,10 @@
+mod cursor;
+
 use thiserror::Error;
 
+pub use self::cursor::ArchivedTodoCursor;
+pub use self::cursor::AssigneeCursor;
+pub use self::cursor::InvalidCursor;
 use crate::error::AppError;
 use crate::error::ErrorInfo;
 use crate::error::FieldViolation;
@@ -94,6 +99,19 @@ pub enum ListQueryError {
     ZeroLimit,
     #[error("list limit must not exceed {maximum}, got {limit}")]
     LimitTooLarge { limit: u32, maximum: u32 },
+    #[error(transparent)]
+    InvalidCursor(#[from] InvalidCursor),
+}
+
+impl From<&ListQueryError> for FieldViolation {
+    fn from(error: &ListQueryError) -> Self {
+        let (field, code) = match error {
+            ListQueryError::ZeroLimit => ("limit", "too_small"),
+            ListQueryError::LimitTooLarge { .. } => ("limit", "too_large"),
+            ListQueryError::InvalidCursor(_) => ("cursor", "invalid_cursor"),
+        };
+        Self::new(field, code, error.to_string())
+    }
 }
 
 /// The failures of every paginated list.
@@ -108,17 +126,7 @@ pub enum ListError {
 impl AppError for ListError {
     fn describe(&self) -> ErrorInfo {
         match self {
-            Self::InvalidQuery(error) => {
-                let code = match error {
-                    ListQueryError::ZeroLimit => "too_small",
-                    ListQueryError::LimitTooLarge { .. } => "too_large",
-                };
-                ErrorInfo::InvalidInput(Violations::one(FieldViolation::new(
-                    "limit",
-                    code,
-                    error.to_string(),
-                )))
-            }
+            Self::InvalidQuery(error) => ErrorInfo::InvalidInput(Violations::one(error.into())),
             Self::Port(error) => error.describe(),
         }
     }
