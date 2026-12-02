@@ -136,14 +136,14 @@ export type ListArchivedTodosRequest = {
 
 export type ListResponse<T> = {
 	items: T[],
-	next_offset: number | null,
+	next_cursor: string | null,
 };
 
 export type Pagination = {
 	/**  Maximum number of resources to return. */
 	limit?: number,
-	/**  Number of resources to skip. */
-	offset?: number,
+	/**  Opaque continuation returned by the previous page of this list. */
+	cursor?: string | null,
 };
 
 export type PreviousTodoLifecycle = { kind: "active" } | { kind: "archived"; archived_at: Timestamp };
