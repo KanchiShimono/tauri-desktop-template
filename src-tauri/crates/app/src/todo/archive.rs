@@ -1,7 +1,7 @@
+use domain::todo::ArchivedAt;
 use domain::todo::Todo;
 use domain::todo::TodoByUndeleted;
 use domain::todo::TodoId;
-use jiff::Timestamp;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -61,7 +61,7 @@ where
         input: UnvalidatedArchiveTodoInput,
     ) -> Result<TodoView, ArchiveTodoError> {
         let command = ArchiveTodoCommand::from(input);
-        let now = self.clock.now();
+        let now = self.clock.now().into();
 
         let todo = self
             .transact(async |uow| archive(uow, command, now).await)
@@ -73,7 +73,7 @@ where
 async fn archive<U>(
     uow: &mut U,
     command: ArchiveTodoCommand,
-    now: Timestamp,
+    now: ArchivedAt,
 ) -> Result<Todo, ArchiveTodoError>
 where
     U: Repository,

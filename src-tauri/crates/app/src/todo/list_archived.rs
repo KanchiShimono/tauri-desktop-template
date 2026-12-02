@@ -1,4 +1,5 @@
 use crate::app::App;
+use crate::pagination::ArchivedTodoCursor;
 use crate::pagination::ListError;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
@@ -14,8 +15,8 @@ where
     pub async fn list_archived_todos(
         &self,
         query: UnvalidatedListQuery,
-    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, ListError> {
-        let query = ListQuery::try_from(query)?;
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>, ArchivedTodoCursor>, ListError> {
+        let query = ListQuery::<ArchivedTodoCursor>::try_from(query)?;
         Ok(self.store.list_archived(query).await?)
     }
 }

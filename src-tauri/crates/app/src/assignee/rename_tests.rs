@@ -43,7 +43,7 @@ async fn an_active_assignee_is_renamed() {
     let assignee = Assignee::new(
         Uuid::from_u128(1).into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .into_any();
     let app = testing::app();

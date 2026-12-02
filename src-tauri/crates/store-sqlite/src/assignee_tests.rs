@@ -1,4 +1,6 @@
+use app::pagination::AssigneeCursor;
 use app::pagination::ListQuery;
+use app::pagination::PageLimit;
 use app::port::PortError;
 use app::port::UnitOfWork;
 use app::port::UnitOfWorkFactory;
@@ -22,7 +24,7 @@ fn new_assignee(id: u128, created_at: Timestamp) -> Assignee<Active> {
     Assignee::new(
         Uuid::from_u128(id).into(),
         "Ada".parse().expect("valid name"),
-        created_at,
+        created_at.into(),
     )
 }
 
@@ -80,20 +82,40 @@ async fn only_an_active_assignee_is_loaded() {
 #[sqlx::test]
 async fn active_assignees_are_paged_in_creation_order_with_the_id_as_tie_breaker() {
     let store = test_db::store().await;
-    let ordered =
-        [(3, at(1)), (1, at(2)), (2, at(2))].map(|(id, created_at)| new_assignee(id, created_at));
+    let ordered = [(8, 0), (2, 1), (5, 1), (1, 2)].map(|(id, second)| new_assignee(id, at(second)));
     for assignee in ordered.iter().rev() {
         save(&store, &assignee.clone().into_any()).await;
     }
     save(&store, &new_assignee(4, at(0)).delete(at(1)).into_any()).await;
 
-    for (limit, offset, range, next_offset) in [(2, 0, 0..2, Some(2)), (2, 2, 2..3, None)] {
-        let query = ListQuery::try_new(limit, offset).expect("valid query");
-        let page = store.list_active(query).await.expect("query");
-        assert_eq!(
-            (page.items(), page.next_offset()),
-            (&ordered[range], next_offset),
-            "limit {limit}, offset {offset}"
-        );
-    }
+    let first = store
+        .list_active(ListQuery::new(PageLimit::try_from(2).expect("limit"), None))
+        .await
+        .expect("first page");
+    assert_eq!(first.items(), &ordered[..2]);
+    let first_cursor = first.next_cursor().copied();
+    assert_eq!(first_cursor, Some(AssigneeCursor::from(&ordered[1])));
+
+    save(&store, &ordered[1].clone().delete(at(3)).into_any()).await;
+    let one = PageLimit::try_from(1).expect("limit");
+    let second = store
+        .list_active(ListQuery::new(one, first_cursor))
+        .await
+        .expect("page after deleted assignee");
+    assert_eq!(second.items(), &ordered[2..3]);
+    let second_cursor = second.next_cursor().copied();
+    assert_eq!(second_cursor, Some(AssigneeCursor::from(&ordered[2])));
+
+    let last_query = ListQuery::new(one, second_cursor);
+    let last = store.list_active(last_query).await.expect("third page");
+    assert_eq!(last.items(), &ordered[3..]);
+    assert_eq!(last.next_cursor(), None);
+
+    save(&store, &ordered[3].clone().delete(at(3)).into_any()).await;
+    let empty = store
+        .list_active(last_query)
+        .await
+        .expect("no remaining assignees");
+    assert!(empty.items().is_empty());
+    assert_eq!(empty.next_cursor(), None);
 }

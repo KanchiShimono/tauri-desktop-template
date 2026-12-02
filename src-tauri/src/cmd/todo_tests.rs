@@ -2,7 +2,8 @@ use app::presence::Presence;
 use app::todo::change_status::TodoStatusInput;
 use app::todo::change_status::UnvalidatedChangeTodoStatusInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
-use app::todo::view::TodoStatusView;
+use app::todo::view::TodoView;
+use domain::todo;
 use jiff::Timestamp;
 use serde_json::Value;
 use serde_json::json;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use super::ChangeTodoStatusRequest;
 use super::CreateTodoRequest;
 use super::EditTodoRequest;
-use super::TodoStatus;
+use super::Todo;
 
 fn edit(request: Value) -> UnvalidatedEditTodoInput {
     serde_json::from_value::<EditTodoRequest>(request)
@@ -20,22 +21,38 @@ fn edit(request: Value) -> UnvalidatedEditTodoInput {
 }
 
 #[test]
-fn a_done_status_keeps_its_start_and_completion_apart() {
+fn an_archived_done_todo_serializes_each_recorded_timestamp() {
+    let created_at = Timestamp::from_nanosecond(1).expect("valid creation time");
     let started_at = Timestamp::from_second(1).expect("valid time");
     let completed_at = Timestamp::from_second(2).expect("valid time");
+    let archived_at = Timestamp::new(3, 123_456_789).expect("valid archive time");
 
-    let status = TodoStatus::from(TodoStatusView::Done {
-        started_at,
-        completed_at,
-    });
+    let archived = todo::Todo::new(
+        Uuid::nil().into(),
+        "Task".parse().expect("valid title"),
+        None,
+        None,
+        None,
+        created_at.into(),
+    )
+    .start(started_at.into())
+    .complete(completed_at.into())
+    .archive(archived_at.into());
+    let dto = Todo::from(&TodoView::from(&archived));
+    let value = serde_json::to_value(dto).expect("serializable");
 
+    assert_eq!(value["created_at"], "1970-01-01T00:00:00.000000001Z");
     assert_eq!(
-        serde_json::to_value(status).expect("serializable"),
+        value["status"],
         json!({
             "kind": "done",
             "started_at": "1970-01-01T00:00:01Z",
             "completed_at": "1970-01-01T00:00:02Z",
         })
+    );
+    assert_eq!(
+        value["lifecycle"],
+        json!({ "kind": "archived", "archived_at": "1970-01-01T00:00:03.123456789Z" })
     );
 }
 

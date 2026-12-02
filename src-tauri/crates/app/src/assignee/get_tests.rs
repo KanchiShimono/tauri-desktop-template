@@ -25,7 +25,7 @@ async fn a_deleted_assignee_is_still_returned() {
     let assignee = Assignee::new(
         Uuid::from_u128(1).into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .delete(Timestamp::UNIX_EPOCH)
     .into_any();

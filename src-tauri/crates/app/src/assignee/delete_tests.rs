@@ -21,7 +21,7 @@ fn new_assignee(id: u128) -> Assignee<assignee::Active> {
     Assignee::new(
         Uuid::from_u128(id).into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -32,7 +32,7 @@ fn new_todo(id: u128) -> Todo<todo::Active, NotStarted> {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -55,7 +55,7 @@ async fn an_assignee_is_deleted_at_the_current_time_and_unassigned_from_every_to
     let active = new_todo(2).reassign(&ada).into_any();
     let archived = new_todo(3)
         .reassign(&ada)
-        .archive(Timestamp::UNIX_EPOCH)
+        .archive(Timestamp::UNIX_EPOCH.into())
         .into_any();
     let ada = ada.into_any();
     app.transact(async |uow| {
@@ -145,7 +145,7 @@ async fn an_undeleted_todo_blocks_deletion_when_assigned_todos_are_rejected() {
     let ada = new_assignee(1);
     let archived = new_todo(2)
         .reassign(&ada)
-        .archive(Timestamp::UNIX_EPOCH)
+        .archive(Timestamp::UNIX_EPOCH.into())
         .into_any();
     let ada = ada.into_any();
     app.transact(async |uow| {

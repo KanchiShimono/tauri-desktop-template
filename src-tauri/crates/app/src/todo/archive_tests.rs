@@ -26,7 +26,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -63,7 +63,9 @@ async fn an_active_todo_is_archived_at_the_current_time() {
 
     assert_eq!(
         archived.lifecycle(),
-        TodoLifecycleView::Archived { archived_at: at(2) }
+        TodoLifecycleView::Archived {
+            archived_at: at(2).into()
+        }
     );
     let stored = app
         .transact(async |uow| uow.load_undeleted(todo.id()).await)
@@ -74,7 +76,7 @@ async fn an_active_todo_is_archived_at_the_current_time() {
 
 #[tokio::test]
 async fn an_already_archived_todo_is_returned_unchanged() {
-    let todo = new_todo().archive(at(1)).into_any();
+    let todo = new_todo().archive(at(1).into()).into_any();
     let app = app_with(&todo).await;
     app.set_time(at(2));
 

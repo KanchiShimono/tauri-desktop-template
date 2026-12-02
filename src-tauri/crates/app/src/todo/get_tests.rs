@@ -28,7 +28,7 @@ async fn a_deleted_todo_is_still_returned() {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .delete(Timestamp::UNIX_EPOCH)
     .into_any();
@@ -51,7 +51,7 @@ async fn a_todo_referencing_a_missing_assignee_is_a_storage_error() {
         None,
         Some(Uuid::from_u128(2).into()),
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .into_any();
     app.transact(async |uow| uow.save(&todo).await)

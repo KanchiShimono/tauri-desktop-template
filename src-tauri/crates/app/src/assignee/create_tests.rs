@@ -49,7 +49,7 @@ async fn a_created_assignee_is_stored_active_with_the_given_name() {
 
     assert_eq!(created.id(), Uuid::from_u128(1));
     assert_eq!(created.name(), "Ada");
-    assert_eq!(created.created_at(), now);
+    assert_eq!(created.created_at(), now.into());
     assert_eq!(created.lifecycle(), AssigneeLifecycleView::Active);
     let stored = app.store.find(created.id().into()).await.expect("query");
     assert_eq!(stored.as_ref().map(AssigneeView::from), Some(created));

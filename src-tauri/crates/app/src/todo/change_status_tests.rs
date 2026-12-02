@@ -23,7 +23,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -99,7 +99,7 @@ async fn a_missing_todo_is_not_found() {
 
 #[tokio::test]
 async fn an_archived_todo_is_rejected() {
-    let todo = new_todo().archive(Timestamp::UNIX_EPOCH).into_any();
+    let todo = new_todo().archive(Timestamp::UNIX_EPOCH.into()).into_any();
     let app = app_with(&todo).await;
 
     let error = app

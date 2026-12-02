@@ -31,9 +31,9 @@ async fn an_active_or_archived_todo_is_deleted_at_the_current_time() {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     );
-    let archived = active.clone().archive(Timestamp::UNIX_EPOCH);
+    let archived = active.clone().archive(Timestamp::UNIX_EPOCH.into());
     for (todo, expected) in [
         (active.clone().into_any(), active.delete(now).into_any()),
         (archived.clone().into_any(), archived.delete(now).into_any()),

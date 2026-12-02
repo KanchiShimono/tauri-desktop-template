@@ -1,6 +1,7 @@
 use domain::assignee::Assignee;
 use domain::assignee::Lifecycle;
 use domain::assignee::LifecycleState;
+use domain::timestamp::CreatedAt;
 use jiff::Timestamp;
 use uuid::Uuid;
 
@@ -10,7 +11,7 @@ use crate::pagination::Page;
 pub struct AssigneeView {
     id: Uuid,
     name: String,
-    created_at: Timestamp,
+    created_at: CreatedAt,
     lifecycle: AssigneeLifecycleView,
 }
 
@@ -23,7 +24,7 @@ impl AssigneeView {
         &self.name
     }
 
-    pub fn created_at(&self) -> Timestamp {
+    pub fn created_at(&self) -> CreatedAt {
         self.created_at
     }
 
@@ -56,9 +57,9 @@ impl<L: LifecycleState> From<&Assignee<L>> for AssigneeView {
     }
 }
 
-impl<L: LifecycleState> From<Page<Assignee<L>>> for Page<AssigneeView> {
-    fn from(page: Page<Assignee<L>>) -> Self {
-        page.map(|assignee| AssigneeView::from(&assignee))
+impl<L: LifecycleState, C> From<Page<Assignee<L>, C>> for Page<AssigneeView, C> {
+    fn from(page: Page<Assignee<L>, C>) -> Self {
+        page.map(|assignee| (&assignee).into())
     }
 }
 

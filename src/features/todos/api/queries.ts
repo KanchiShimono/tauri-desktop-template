@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { type ListResponse, MAX_LIST_LIMIT, type TodoRead, commands } from "@/bindings.gen";
-import { type ReadonlyData, queryKeys } from "@/lib/query";
+import { type ListResponse, type TodoRead, commands } from "@/bindings.gen";
+import { type ReadonlyData, paginationFor, queryKeys } from "@/lib/query";
 
 import type { TodoItem } from "../model";
 
@@ -14,10 +14,13 @@ export const activeTodosQuery = queryOptions({
 
 export const archivedTodosQuery = infiniteQueryOptions({
   queryKey: [...queryKeys.todos, "archived"],
-  initialPageParam: 0,
-  queryFn: async ({ pageParam }: { readonly pageParam: number }): Promise<TodoList> =>
-    commands.listArchivedTodos({ pagination: { offset: pageParam, limit: MAX_LIST_LIMIT } }),
-  getNextPageParam: (page) => page.next_offset,
+  initialPageParam: null,
+  queryFn: async ({
+    pageParam: cursor,
+  }: {
+    readonly pageParam: string | null;
+  }): Promise<TodoList> => commands.listArchivedTodos({ pagination: paginationFor(cursor) }),
+  getNextPageParam: (page) => page.next_cursor,
   select: ({ pages }: { readonly pages: readonly TodoList[] }) =>
     pages.flatMap((page) => page.items),
 });

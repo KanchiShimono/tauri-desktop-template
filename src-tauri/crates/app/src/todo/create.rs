@@ -1,4 +1,5 @@
 use domain::assignee::AssigneeId;
+use domain::timestamp::CreatedAt;
 use domain::todo::DueAt;
 use domain::todo::Todo;
 use domain::todo::TodoDescription;
@@ -102,7 +103,7 @@ where
     ) -> Result<TodoView, CreateTodoError> {
         let command = CreateTodoCommand::try_from(input)?;
         let id = self.id_generator.generate();
-        let now = self.clock.now();
+        let now = self.clock.now().into();
 
         let todo = self
             .transact(async |uow| create(uow, command, id, now).await)
@@ -115,7 +116,7 @@ async fn create<U>(
     uow: &mut U,
     command: CreateTodoCommand,
     id: TodoId,
-    now: Timestamp,
+    now: CreatedAt,
 ) -> Result<Todo, CreateTodoError>
 where
     U: assignee::Repository + todo::Repository,

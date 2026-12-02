@@ -1,56 +1,67 @@
-use std::fmt;
+use std::fmt::Display;
 
 use app::pagination::Page;
+use app::pagination::PageLimit;
 use app::pagination::UnvalidatedListQuery;
 use serde::Deserialize;
-use serde::Deserializer;
 use serde::Serialize;
-use serde::de::MapAccess;
-use serde::de::Visitor;
-use serde::de::value::MapAccessDeserializer;
 use specta::Type;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Type)]
+/// Implements Serde's `Deserialize` for a DTO with `#[serde(remote = "Self")]`.
+/// `expecting` describes the required object in type errors. The remote derive parses its fields.
+macro_rules! deserialize_as_object {
+    (impl Deserialize for $target:ty { expecting = $expecting:literal; }) => {
+        impl<'de> ::serde::Deserialize<'de> for $target {
+            fn deserialize<D: ::serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> Result<Self, D::Error> {
+                use std::fmt;
+
+                use serde::de::MapAccess;
+                use serde::de::Visitor;
+                use serde::de::value::MapAccessDeserializer;
+
+                struct ObjectVisitor;
+
+                impl<'de> Visitor<'de> for ObjectVisitor {
+                    type Value = $target;
+
+                    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        formatter.write_str($expecting)
+                    }
+
+                    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                        <$target>::deserialize(MapAccessDeserializer::new(map))
+                    }
+                }
+
+                deserializer.deserialize_map(ObjectVisitor)
+            }
+        }
+    };
+}
+pub(super) use deserialize_as_object;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Type)]
 #[serde(remote = "Self", default, deny_unknown_fields)]
 pub(crate) struct Pagination {
     /// Maximum number of resources to return.
     limit: u32,
-    /// Number of resources to skip.
-    offset: u32,
+    /// Opaque continuation returned by the previous page of this list.
+    cursor: Option<String>,
 }
 
-impl<'de> Deserialize<'de> for Pagination {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        struct ObjectVisitor;
-
-        impl<'de> Visitor<'de> for ObjectVisitor {
-            type Value = Pagination;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a pagination object")
-            }
-
-            fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
-            where
-                A: MapAccess<'de>,
-            {
-                // Reuse derived field parsing after excluding positional arrays.
-                Pagination::deserialize(MapAccessDeserializer::new(map))
-            }
-        }
-
-        deserializer.deserialize_map(ObjectVisitor)
+deserialize_as_object! {
+    impl Deserialize for Pagination {
+        expecting = "a pagination object";
     }
 }
 
 impl Default for Pagination {
     fn default() -> Self {
         Self {
-            limit: 50,
-            offset: 0,
+            limit: PageLimit::default().get().into(),
+            cursor: None,
         }
     }
 }
@@ -59,7 +70,7 @@ impl From<Pagination> for UnvalidatedListQuery {
     fn from(value: Pagination) -> Self {
         Self {
             limit: value.limit,
-            offset: value.offset,
+            cursor: value.cursor,
         }
     }
 }
@@ -68,17 +79,17 @@ impl From<Pagination> for UnvalidatedListQuery {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListResponse<T> {
     items: Vec<T>,
-    next_offset: Option<u32>,
+    next_cursor: Option<String>,
 }
 
-impl<'a, V, T> From<&'a Page<V>> for ListResponse<T>
+impl<'a, V, C: Display, T> From<&'a Page<V, C>> for ListResponse<T>
 where
     &'a V: Into<T>,
 {
-    fn from(page: &'a Page<V>) -> Self {
+    fn from(page: &'a Page<V, C>) -> Self {
         Self {
             items: page.items().iter().map(Into::into).collect(),
-            next_offset: page.next_offset(),
+            next_cursor: page.next_cursor().map(ToString::to_string),
         }
     }
 }

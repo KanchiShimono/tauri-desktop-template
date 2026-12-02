@@ -5,7 +5,9 @@ use uuid::Uuid;
 use crate::assignee;
 use crate::assignee::Assignee;
 use crate::assignee::AssigneeId;
+use crate::timestamp::CreatedAt;
 use crate::todo;
+use crate::todo::ArchivedAt;
 use crate::todo::CompletedAt;
 use crate::todo::Done;
 use crate::todo::DueAt;
@@ -123,7 +125,7 @@ fn new_todo() -> Todo<todo::Active, NotStarted> {
         None,
         None,
         None,
-        at(0),
+        at(0).into(),
     )
 }
 
@@ -131,7 +133,7 @@ fn new_assignee(id: u128) -> Assignee<assignee::Active> {
     Assignee::new(
         AssigneeId::from(Uuid::from_u128(id)),
         "Ada".parse().expect("name should be valid"),
-        at(0),
+        at(0).into(),
     )
 }
 
@@ -139,6 +141,8 @@ fn new_assignee(id: u128) -> Assignee<assignee::Active> {
 fn todo_timestamps_round_trip_one_nanosecond_before_the_epoch() {
     let instant = Timestamp::UNIX_EPOCH - SignedDuration::from_nanos(1);
 
+    assert_eq!(Timestamp::from(CreatedAt::from(instant)), instant);
+    assert_eq!(Timestamp::from(ArchivedAt::from(instant)), instant);
     assert_eq!(Timestamp::from(StartedAt::from(instant)), instant);
     assert_eq!(Timestamp::from(CompletedAt::from(instant)), instant);
     assert_eq!(Timestamp::from(DueAt::from(instant)), instant);
@@ -148,7 +152,7 @@ fn todo_timestamps_round_trip_one_nanosecond_before_the_epoch() {
 fn new_todo_keeps_the_given_values() {
     let id = TodoId::from(Uuid::from_u128(1));
     let assignee_id = AssigneeId::from(Uuid::from_u128(2));
-    let created_at = at(0);
+    let created_at = at(0).into();
     let due_at = DueAt::from(at(25));
 
     let todo = Todo::new(
@@ -310,8 +314,8 @@ fn archiving_records_the_time_and_unarchiving_restores_the_todo() {
         .start(at(1).into())
         .change_due_at(Some(at(3).into()));
 
-    let archived = todo.clone().archive(at(2));
-    assert_eq!(archived.lifecycle().archived_at(), at(2));
+    let archived = todo.clone().archive(at(2).into());
+    assert_eq!(archived.lifecycle().archived_at(), at(2).into());
 
     assert_eq!(archived.unarchive(), todo);
 }
@@ -320,7 +324,7 @@ fn archiving_records_the_time_and_unarchiving_restores_the_todo() {
 fn deleting_records_the_time_and_restoring_returns_the_todo_to_its_previous_lifecycle() {
     let assignee = new_assignee(2);
     let active = new_todo().reassign(&assignee).start(at(1).into());
-    let archived = active.clone().archive(at(2));
+    let archived = active.clone().archive(at(2).into());
 
     let deleted = active.clone().delete(at(3));
     assert_eq!(deleted.lifecycle().deleted_at(), at(3));
@@ -355,8 +359,8 @@ fn deleting_an_assignee_clears_the_assignment_in_every_lifecycle_and_after_resto
         unassigned
     );
 
-    let archived = assigned.clone().archive(at(3));
-    let unassigned_archived = unassigned.clone().archive(at(3));
+    let archived = assigned.clone().archive(at(3).into());
+    let unassigned_archived = unassigned.clone().archive(at(3).into());
     assert_eq!(
         archived
             .clone()
@@ -416,7 +420,7 @@ fn editing_replaces_the_targeted_fields() {
 #[test]
 fn undeleted_todos_widen_and_narrow_without_losing_their_status_or_archive_time() {
     let active = new_todo().change_status(StatusKind::InProgress, at(1));
-    let archived = active.clone().archive(at(2));
+    let archived = active.clone().archive(at(2).into());
 
     let stored = Todo::<Undeleted, Status>::from(active.clone());
     assert_eq!(
@@ -438,7 +442,7 @@ fn narrowing_by_lifecycle_picks_the_matching_state_and_loses_nothing() {
     };
     assert_eq!(narrowed.into_any(), active);
 
-    let archived = new_todo().archive(at(1)).into_any();
+    let archived = new_todo().archive(at(1).into()).into_any();
     let TodoByLifecycle::Archived(narrowed) = TodoByLifecycle::from(archived.clone()) else {
         panic!("todo should be archived");
     };
@@ -446,7 +450,10 @@ fn narrowing_by_lifecycle_picks_the_matching_state_and_loses_nothing() {
 
     for (deleted, previous) in [
         (new_todo().delete(at(2)).into_any(), active),
-        (new_todo().archive(at(1)).delete(at(2)).into_any(), archived),
+        (
+            new_todo().archive(at(1).into()).delete(at(2)).into_any(),
+            archived,
+        ),
     ] {
         let TodoByLifecycle::Deleted(narrowed) = TodoByLifecycle::from(deleted.clone()) else {
             panic!("todo should be deleted");
@@ -482,7 +489,7 @@ fn narrowing_by_status_picks_the_matching_state_and_loses_nothing() {
 
 #[test]
 fn narrowing_by_lifecycle_and_status_in_either_order_recovers_the_original_todo() {
-    let original = new_todo().start(at(1).into()).archive(at(2));
+    let original = new_todo().start(at(1).into()).archive(at(2).into());
     let any = original.clone().into_any();
 
     let TodoByLifecycle::Archived(archived) = TodoByLifecycle::from(any.clone()) else {

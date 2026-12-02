@@ -22,6 +22,7 @@ use uuid::Uuid;
 use super::error;
 use super::error::CommandError;
 use super::omissible::Omissible;
+use super::pagination;
 use super::pagination::ListResponse;
 use super::pagination::Pagination;
 use super::timestamp::Timestamp;
@@ -386,10 +387,16 @@ impl From<&TodoReadView> for GetTodoResponse {
 }
 
 #[derive(Debug, Deserialize, Type)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub(crate) struct ListArchivedTodosRequest {
     #[serde(default)]
     pagination: Pagination,
+}
+
+pagination::deserialize_as_object! {
+    impl Deserialize for ListArchivedTodosRequest {
+        expecting = "a list request object";
+    }
 }
 
 #[tauri::command]

@@ -22,6 +22,8 @@ use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::app::App;
+use crate::pagination::ArchivedTodoCursor;
+use crate::pagination::AssigneeCursor;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
 use crate::port;
@@ -120,14 +122,6 @@ impl UnitOfWork for MemoryUnitOfWork {
     }
 }
 
-fn rows_with_lookahead<T>(
-    query: ListQuery,
-    mut rows: impl Iterator<Item = T>,
-) -> impl Iterator<Item = T> {
-    (0..query.offset()).zip(&mut rows).for_each(drop);
-    (0..=query.limit()).zip(rows).map(|(_, row)| row)
-}
-
 impl port::assignee::Query for MemoryStore {
     async fn find(&self, id: AssigneeId) -> Result<Option<Assignee>, PortError> {
         Ok(self.snapshot().assignees.remove(&id))
@@ -135,18 +129,28 @@ impl port::assignee::Query for MemoryStore {
 
     async fn list_active(
         &self,
-        query: ListQuery,
-    ) -> Result<Page<Assignee<assignee::Active>>, PortError> {
-        let rows = self
+        query: ListQuery<AssigneeCursor>,
+    ) -> Result<Page<Assignee<assignee::Active>, AssigneeCursor>, PortError> {
+        let mut rows: Vec<_> = self
             .snapshot()
             .assignees
             .into_values()
             .filter_map(|assignee| match AssigneeByLifecycle::from(assignee) {
                 AssigneeByLifecycle::Active(assignee) => Some(assignee),
                 AssigneeByLifecycle::Deleted(_) => None,
-            });
-        let rows = rows_with_lookahead(query, rows).collect();
-        Ok(Page::from_lookahead(query, rows)?)
+            })
+            .filter(|assignee| {
+                query.cursor().is_none_or(|cursor| {
+                    (assignee.created_at(), assignee.id()) > (cursor.created_at(), cursor.id())
+                })
+            })
+            .collect();
+        rows.sort_unstable_by_key(|assignee| (assignee.created_at(), assignee.id()));
+        let rows = rows
+            .into_iter()
+            .take(query.limit().get_with_lookahead().into())
+            .collect();
+        Ok(Page::from_lookahead(query.limit(), rows))
     }
 }
 
@@ -220,8 +224,8 @@ impl port::todo::Query for MemoryStore {
 
     async fn list_archived(
         &self,
-        query: ListQuery,
-    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>>, PortError> {
+        query: ListQuery<ArchivedTodoCursor>,
+    ) -> Result<Page<TodoReadView<ArchivedLifecycleView>, ArchivedTodoCursor>, PortError> {
         let State { todos, assignees } = self.snapshot();
         let mut archived: Vec<_> = todos
             .into_values()
@@ -229,9 +233,17 @@ impl port::todo::Query for MemoryStore {
                 TodoByLifecycle::Archived(todo) => Some(todo),
                 TodoByLifecycle::Active(_) | TodoByLifecycle::Deleted(_) => None,
             })
+            .filter(|todo| {
+                query.cursor().is_none_or(|cursor| {
+                    (todo.lifecycle().archived_at(), todo.id())
+                        < (cursor.archived_at(), cursor.id())
+                })
+            })
             .collect();
         archived.sort_unstable_by_key(|todo| Reverse((todo.lifecycle().archived_at(), todo.id())));
-        let views = rows_with_lookahead(query, archived.into_iter())
+        let views = archived
+            .into_iter()
+            .take(query.limit().get_with_lookahead().into())
             .map(|todo| {
                 TodoReadView::<ArchivedLifecycleView>::new(
                     &todo,
@@ -239,7 +251,7 @@ impl port::todo::Query for MemoryStore {
                 )
             })
             .collect::<Result<_, _>>()?;
-        Ok(Page::from_lookahead(query, views)?)
+        Ok(Page::from_lookahead(query.limit(), views))
     }
 }
 

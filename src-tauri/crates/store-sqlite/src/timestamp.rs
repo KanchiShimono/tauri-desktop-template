@@ -1,3 +1,5 @@
+use domain::timestamp::CreatedAt;
+use domain::todo::ArchivedAt;
 use jiff::Timestamp;
 use macros::From;
 use macros::Into;
@@ -13,6 +15,30 @@ use sqlx::sqlite::SqliteValueRef;
 
 #[derive(Clone, Copy, Debug, Eq, From, Into, PartialEq)]
 pub(crate) struct SqliteTimestamp(Timestamp);
+
+impl From<CreatedAt> for SqliteTimestamp {
+    fn from(value: CreatedAt) -> Self {
+        Self(value.into())
+    }
+}
+
+impl From<SqliteTimestamp> for CreatedAt {
+    fn from(value: SqliteTimestamp) -> Self {
+        value.0.into()
+    }
+}
+
+impl From<ArchivedAt> for SqliteTimestamp {
+    fn from(value: ArchivedAt) -> Self {
+        Self(value.into())
+    }
+}
+
+impl From<SqliteTimestamp> for ArchivedAt {
+    fn from(value: SqliteTimestamp) -> Self {
+        value.0.into()
+    }
+}
 
 impl Type<Sqlite> for SqliteTimestamp {
     fn type_info() -> SqliteTypeInfo {

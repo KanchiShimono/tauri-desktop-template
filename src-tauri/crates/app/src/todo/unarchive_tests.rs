@@ -22,7 +22,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -46,7 +46,7 @@ fn a_storage_failure_is_described_by_the_port() {
 
 #[tokio::test]
 async fn an_archived_todo_becomes_active_again() {
-    let todo = new_todo().archive(Timestamp::UNIX_EPOCH).into_any();
+    let todo = new_todo().archive(Timestamp::UNIX_EPOCH.into()).into_any();
     let app = app_with(&todo).await;
 
     let unarchived = app

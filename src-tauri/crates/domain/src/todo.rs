@@ -16,6 +16,7 @@ use crate::assignee::AssigneeId;
 use crate::text;
 use crate::text::NonEmptyText;
 use crate::text::NonEmptyTextError;
+use crate::timestamp::CreatedAt;
 
 mod sealed {
     pub trait SealedLifecycle {}
@@ -154,6 +155,9 @@ pub struct StartedAt(Timestamp);
 pub struct CompletedAt(Timestamp);
 
 #[derive(Clone, Copy, Debug, Eq, From, Hash, Into, Ord, PartialEq, PartialOrd)]
+pub struct ArchivedAt(Timestamp);
+
+#[derive(Clone, Copy, Debug, Eq, From, Hash, Into, Ord, PartialEq, PartialOrd)]
 pub struct DueAt(Timestamp);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -161,11 +165,11 @@ pub struct Active;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Archived {
-    archived_at: Timestamp,
+    archived_at: ArchivedAt,
 }
 
 impl Archived {
-    pub fn archived_at(&self) -> Timestamp {
+    pub fn archived_at(&self) -> ArchivedAt {
         self.archived_at
     }
 }
@@ -356,7 +360,7 @@ pub struct Todo<L: LifecycleState = Lifecycle, S: StatusState = Status> {
     description: Option<TodoDescription>,
     assignee_id: Option<AssigneeId>,
     due_at: Option<DueAt>,
-    created_at: Timestamp,
+    created_at: CreatedAt,
     lifecycle: L,
     status: S,
 }
@@ -382,7 +386,7 @@ impl<L: LifecycleState, S: StatusState> Todo<L, S> {
         self.due_at
     }
 
-    pub fn created_at(&self) -> Timestamp {
+    pub fn created_at(&self) -> CreatedAt {
         self.created_at
     }
 
@@ -445,7 +449,7 @@ impl Todo<Active, NotStarted> {
         description: Option<TodoDescription>,
         assignee_id: Option<AssigneeId>,
         due_at: Option<DueAt>,
-        created_at: Timestamp,
+        created_at: CreatedAt,
     ) -> Self {
         Self {
             id,
@@ -568,7 +572,7 @@ impl<S: StatusState> Todo<Active, S> {
     }
 
     #[must_use]
-    pub fn archive(self, archived_at: Timestamp) -> Todo<Archived, S> {
+    pub fn archive(self, archived_at: ArchivedAt) -> Todo<Archived, S> {
         self.map_lifecycle(|Active| Archived { archived_at })
     }
 }

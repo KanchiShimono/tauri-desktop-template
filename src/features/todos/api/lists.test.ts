@@ -45,8 +45,8 @@ function clientWithCachedLists() {
   const client = new QueryClient();
   client.setQueryData(activeTodosQuery.queryKey, [{ ...done, assignee: null }]);
   client.setQueryData(archivedTodosQuery.queryKey, {
-    pages: [{ items: [{ ...archived, assignee: null }], next_offset: null }],
-    pageParams: [0],
+    pages: [{ items: [{ ...archived, assignee: null }], next_cursor: null }],
+    pageParams: [null],
   });
   client.setQueryData(assigneeOptionsQuery.queryKey, [assignee]);
   return client;
@@ -97,7 +97,7 @@ it("returns the board's active todos in one request", async () => {
   ];
   const list = vi
     .spyOn(commands, "listActiveTodos")
-    .mockResolvedValueOnce({ items, next_offset: null });
+    .mockResolvedValueOnce({ items, next_cursor: null });
 
   await expect(new QueryClient().query(activeTodosQuery)).resolves.toEqual(items);
   expect(list).toHaveBeenCalledExactlyOnceWith();
@@ -105,6 +105,7 @@ it("returns the board's active todos in one request", async () => {
 
 it("appends the next archive page and stops even when the final page is full", async () => {
   const count = 2 * MAX_LIST_LIMIT;
+  const nextCursor = "T6-z_Q";
   const todos = Array.from({ length: count }, (_, index) => ({
     ...archived,
     assignee: null,
@@ -112,8 +113,8 @@ it("appends the next archive page and stops even when the final page is full", a
   }));
   const list = vi
     .spyOn(commands, "listArchivedTodos")
-    .mockResolvedValueOnce({ items: todos.slice(0, MAX_LIST_LIMIT), next_offset: MAX_LIST_LIMIT })
-    .mockResolvedValueOnce({ items: todos.slice(MAX_LIST_LIMIT), next_offset: null });
+    .mockResolvedValueOnce({ items: todos.slice(0, MAX_LIST_LIMIT), next_cursor: nextCursor })
+    .mockResolvedValueOnce({ items: todos.slice(MAX_LIST_LIMIT), next_cursor: null });
   const archive = new InfiniteQueryObserver(new QueryClient(), archivedTodosQuery);
   await archive.refetch();
   expect(archive.getCurrentResult().hasNextPage).toBe(true);
@@ -121,8 +122,8 @@ it("appends the next archive page and stops even when the final page is full", a
   expect(result.data).toEqual(todos);
   expect(result.hasNextPage).toBe(false);
   expect(list.mock.calls).toEqual([
-    [{ pagination: { offset: 0, limit: MAX_LIST_LIMIT } }],
-    [{ pagination: { offset: MAX_LIST_LIMIT, limit: MAX_LIST_LIMIT } }],
+    [{ pagination: { limit: MAX_LIST_LIMIT } }],
+    [{ pagination: { limit: MAX_LIST_LIMIT, cursor: nextCursor } }],
   ]);
 });
 
