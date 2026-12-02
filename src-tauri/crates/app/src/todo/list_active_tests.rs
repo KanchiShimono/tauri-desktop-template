@@ -16,7 +16,9 @@ async fn active_todos_are_ordered_by_creation_time_then_id() {
             None,
             None,
             None,
-            Timestamp::from_second(second).expect("valid creation time"),
+            Timestamp::from_second(second)
+                .expect("valid creation time")
+                .into(),
         )
         .into_any();
         app.transact(async |uow| uow.save(&todo).await)

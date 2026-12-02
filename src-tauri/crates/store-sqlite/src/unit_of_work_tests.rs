@@ -38,7 +38,7 @@ async fn a_rolled_back_unit_of_work_saves_nothing() {
     let assignee = Assignee::new(
         Uuid::nil().into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .into_any();
 

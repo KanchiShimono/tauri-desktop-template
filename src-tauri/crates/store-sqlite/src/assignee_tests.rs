@@ -22,7 +22,7 @@ fn new_assignee(id: u128, created_at: Timestamp) -> Assignee<Active> {
     Assignee::new(
         Uuid::from_u128(id).into(),
         "Ada".parse().expect("valid name"),
-        created_at,
+        created_at.into(),
     )
 }
 

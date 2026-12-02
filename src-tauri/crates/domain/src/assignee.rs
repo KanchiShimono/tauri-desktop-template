@@ -9,6 +9,7 @@ use self::sealed::Sealed;
 use crate::text;
 use crate::text::NonEmptyText;
 use crate::text::NonEmptyTextError;
+use crate::timestamp::CreatedAt;
 
 mod sealed {
     pub trait Sealed {}
@@ -114,7 +115,7 @@ impl LifecycleState for Lifecycle {}
 pub struct Assignee<L: LifecycleState = Lifecycle> {
     id: AssigneeId,
     name: AssigneeName,
-    created_at: Timestamp,
+    created_at: CreatedAt,
     lifecycle: L,
 }
 
@@ -127,7 +128,7 @@ impl<L: LifecycleState> Assignee<L> {
         &self.name
     }
 
-    pub fn created_at(&self) -> Timestamp {
+    pub fn created_at(&self) -> CreatedAt {
         self.created_at
     }
 
@@ -151,7 +152,7 @@ impl<L: LifecycleState> Assignee<L> {
 }
 
 impl Assignee<Active> {
-    pub fn new(id: AssigneeId, name: AssigneeName, created_at: Timestamp) -> Self {
+    pub fn new(id: AssigneeId, name: AssigneeName, created_at: CreatedAt) -> Self {
         Self {
             id,
             name,

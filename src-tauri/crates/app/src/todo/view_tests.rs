@@ -22,14 +22,14 @@ fn new_todo(id: u128) -> Todo<Active, NotStarted> {
         None,
         None,
         None,
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
 #[test]
 fn a_saved_todo_preserves_each_optional_field_independently() {
     let id = Uuid::from_u128(8);
-    let created_at = Timestamp::new(1, 8).expect("valid creation time");
+    let created_at = Timestamp::new(1, 8).expect("valid creation time").into();
     let assignee_id = Uuid::from_u128(15);
     let due_at = Timestamp::new(42, 123).expect("valid deadline");
     let notes = Some("line one\n  line two");
@@ -65,7 +65,7 @@ fn a_saved_todo_preserves_each_optional_field_independently() {
 fn status_times_and_the_lifecycle_before_deletion_are_independent() {
     let started_at = Timestamp::new(1, 1).expect("valid start");
     let completed_at = Timestamp::new(2, 2).expect("valid completion");
-    let archived_at = Timestamp::new(3, 3).expect("valid archive time");
+    let archived_at = Timestamp::new(3, 3).expect("valid archive time").into();
     let deleted_at = Timestamp::new(4, 4).expect("valid deletion time");
     let started = new_todo(8).start(started_at.into());
     assert_eq!(
@@ -112,7 +112,7 @@ fn a_read_view_pairs_the_todos_assignee_id_with_the_current_name() {
     let ada = Assignee::new(
         Uuid::max().into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     );
     let todo = new_todo(8);
     let todo = todo.change_status(StatusKind::NotStarted, Timestamp::UNIX_EPOCH);
@@ -123,7 +123,7 @@ fn a_read_view_pairs_the_todos_assignee_id_with_the_current_name() {
         Err(PortError::Backend(_))
     ));
 
-    let archived_at = Timestamp::new(3, 1).expect("valid archive time");
+    let archived_at = Timestamp::new(3, 1).expect("valid archive time").into();
     let todo = todo.reassign(&ada).archive(archived_at);
     assert!(matches!(
         TodoReadView::<ArchivedLifecycleView>::new(&todo, None),

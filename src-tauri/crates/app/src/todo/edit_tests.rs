@@ -36,7 +36,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         Some("notes".parse().expect("valid description")),
         Some(Uuid::from_u128(7).into()),
         Some(at(50).into()),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
 }
 
@@ -136,7 +136,7 @@ async fn every_present_field_replaces_the_stored_value() {
     let grace = Assignee::new(
         Uuid::from_u128(8).into(),
         "Grace".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .into_any();
     app.transact(async |uow| assignee::Repository::save(uow, &grace).await)
@@ -235,7 +235,7 @@ async fn a_missing_todo_is_not_found() {
 
 #[tokio::test]
 async fn an_archived_todo_is_rejected() {
-    let todo = new_todo().archive(at(1)).into_any();
+    let todo = new_todo().archive(at(1).into()).into_any();
     let app = app_with(&todo).await;
 
     let error = app

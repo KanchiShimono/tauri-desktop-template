@@ -40,7 +40,7 @@ fn new_todo() -> Todo<todo::Active, NotStarted> {
         None,
         None,
         None,
-        at(0),
+        at(0).into(),
     )
 }
 
@@ -49,7 +49,7 @@ fn assert_lifecycle_round_trips<S: StatusState>(
     started_at: Option<Timestamp>,
     completed_at: Option<Timestamp>,
 ) {
-    let archived_at = at(3);
+    let archived_at = at(3).into();
     let deleted_at = at(4);
     let archived = active.clone().archive(archived_at);
     for (todo, archived_at, deleted_at) in [
@@ -62,7 +62,7 @@ fn assert_lifecycle_round_trips<S: StatusState>(
             Some(deleted_at),
         ),
     ] {
-        let row: TodoRow = (&todo).into();
+        let row = TodoRow::from(&todo);
         assert_eq!(row.started_at, started_at.map(Into::into));
         assert_eq!(row.completed_at, completed_at.map(Into::into));
         assert_eq!(row.archived_at, archived_at.map(Into::into));
@@ -83,7 +83,7 @@ fn each_status_round_trips_through_each_lifecycle() {
     let assignee = Assignee::new(
         Uuid::nil().into(),
         "Ada".parse().expect("valid name"),
-        at(0),
+        at(0).into(),
     );
     let in_progress = todo
         .change_description(Some("  Check totals\n".parse().expect("valid description")))
@@ -147,17 +147,17 @@ async fn stored_timestamps_sort_and_filter_chronologically() {
 
 #[test]
 fn blank_stored_description_round_trips_as_null() {
-    let mut row: TodoRow = (&new_todo().into_any()).into();
+    let mut row = TodoRow::from(&new_todo().into_any());
     row.description = Some(" \t\n".into());
     let restored: Todo = row.try_into().expect("blank description is optional");
     assert!(restored.description().is_none());
-    let stored: TodoRow = (&restored).into();
+    let stored = TodoRow::from(&restored);
     assert_eq!(stored.description, None);
 }
 
 #[test]
 fn completion_requires_a_start_time() {
-    let mut row: TodoRow = (&new_todo().into_any()).into();
+    let mut row = TodoRow::from(&new_todo().into_any());
     row.completed_at = Some(at(2).into());
     let result: Result<Todo, _> = row.try_into();
     assert!(matches!(result, Err(TodoRowError::CompletedWithoutStart)));
@@ -176,7 +176,7 @@ fn new_assignee(id: u128) -> Assignee<assignee::Active> {
     Assignee::new(
         Uuid::from_u128(id).into(),
         "Ada".parse().expect("valid name"),
-        at(0),
+        at(0).into(),
     )
 }
 
@@ -187,7 +187,7 @@ fn todo_created_at(id: u128, created_at: Timestamp) -> Todo<todo::Active, NotSta
         None,
         None,
         None,
-        created_at,
+        created_at.into(),
     )
 }
 
@@ -219,7 +219,7 @@ async fn a_saved_todo_is_found_by_its_id_and_saving_again_replaces_every_column(
             .change_due_at(Some(at(5).into()))
             .start(at(1).into())
             .complete(at(2).into())
-            .archive(at(3))
+            .archive(at(3).into())
             .delete(at(4))
             .into_any(),
         todo_created_at(1, at(0)).into_any(),
@@ -239,7 +239,7 @@ async fn a_saved_todo_is_found_by_its_id_and_saving_again_replaces_every_column(
 async fn only_an_undeleted_todo_is_loaded() {
     let store = test_db::store().await;
     let active = todo_created_at(1, at(0)).into_any();
-    let archived = todo_created_at(2, at(0)).archive(at(1)).into_any();
+    let archived = todo_created_at(2, at(0)).archive(at(1).into()).into_any();
     let deleted = todo_created_at(3, at(0)).delete(at(1)).into_any();
     for todo in [&active, &archived, &deleted] {
         save(&store, todo).await;
@@ -264,7 +264,9 @@ async fn the_active_board_returns_all_todos_in_creation_order_without_a_continua
         uow.save(&todo.into_any()).await.expect("save active todo");
     }
     for todo in [
-        todo_created_at(count + 1, at(0)).archive(at(1)).into_any(),
+        todo_created_at(count + 1, at(0))
+            .archive(at(1).into())
+            .into_any(),
         todo_created_at(count + 2, at(0)).delete(at(1)).into_any(),
     ] {
         uow.save(&todo).await.expect("save inactive todo");
@@ -291,15 +293,19 @@ async fn archived_todos_are_paged_from_the_latest_archive_with_the_id_as_tie_bre
     for (id, archived_at) in ordered {
         save(
             &store,
-            &todo_created_at(id, at(0)).archive(archived_at).into_any(),
+            &todo_created_at(id, at(0))
+                .archive(archived_at.into())
+                .into_any(),
         )
         .await;
     }
     save(&store, &todo_created_at(4, at(0)).into_any()).await;
-    let deleted = todo_created_at(5, at(0)).archive(at(10)).delete(at(11));
+    let deleted = todo_created_at(5, at(0))
+        .archive(at(10).into())
+        .delete(at(11));
     save(&store, &deleted.into_any()).await;
 
-    let expected = ordered.map(|(id, time)| (Uuid::from_u128(id), time));
+    let expected = ordered.map(|(id, time)| (Uuid::from_u128(id), time.into()));
     for (limit, offset, range, next_offset) in [
         (2, 0, 0..2, Some(2)),
         (2, 2, 2..3, None),
@@ -334,7 +340,7 @@ async fn todo_queries_show_renamed_assignees_and_cleared_assignments() {
         Assignee::new(
             Uuid::from_u128(id).into(),
             name.parse().expect("valid name"),
-            at(0),
+            at(0).into(),
         )
     });
     for (active_id, archived_id, assignee) in [(1, 4, &ada), (2, 5, &grace), (3, 6, &lin)] {
@@ -342,7 +348,7 @@ async fn todo_queries_show_renamed_assignees_and_cleared_assignments() {
         let active = todo_created_at(active_id, at(0)).reassign(assignee);
         let archived = todo_created_at(archived_id, at(0))
             .reassign(assignee)
-            .archive(at(1));
+            .archive(at(1).into());
         save(&store, &active.into_any()).await;
         save(&store, &archived.into_any()).await;
     }
@@ -391,7 +397,7 @@ async fn an_invalid_name_or_a_reference_to_a_deleted_assignee_is_a_backend_error
     let active = todo_created_at(1, at(0)).reassign(&ada).into_any();
     let archived = todo_created_at(2, at(0))
         .reassign(&ada)
-        .archive(at(1))
+        .archive(at(1).into())
         .into_any();
     for todo in [&active, &archived] {
         save(&store, todo).await;
@@ -430,7 +436,7 @@ async fn the_todos_of_an_assignee_are_loaded_in_any_lifecycle_and_checked_for_an
     let of_ada = [
         todo_created_at(1, at(1))
             .reassign(&ada)
-            .archive(at(3))
+            .archive(at(3).into())
             .into_any(),
         todo_created_at(2, at(2))
             .reassign(&ada)

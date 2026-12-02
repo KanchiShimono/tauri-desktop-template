@@ -1,6 +1,8 @@
 use domain::assignee::AssigneeName;
+use domain::timestamp::CreatedAt;
 use domain::todo::Active;
 use domain::todo::Archived;
+use domain::todo::ArchivedAt;
 use domain::todo::Lifecycle;
 use domain::todo::LifecycleState;
 use domain::todo::Status;
@@ -24,7 +26,7 @@ pub struct TodoView {
     description: Option<String>,
     assignee_id: Option<Uuid>,
     due_at: Option<Timestamp>,
-    created_at: Timestamp,
+    created_at: CreatedAt,
     status: TodoStatusView,
     lifecycle: TodoLifecycleView,
 }
@@ -50,7 +52,7 @@ impl TodoView {
         self.due_at
     }
 
-    pub fn created_at(&self) -> Timestamp {
+    pub fn created_at(&self) -> CreatedAt {
         self.created_at
     }
 
@@ -79,7 +81,7 @@ pub enum TodoStatusView {
 pub enum TodoLifecycleView {
     Active,
     Archived {
-        archived_at: Timestamp,
+        archived_at: ArchivedAt,
     },
     Deleted {
         deleted_at: Timestamp,
@@ -90,7 +92,7 @@ pub enum TodoLifecycleView {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PreviousTodoLifecycleView {
     Active,
-    Archived { archived_at: Timestamp },
+    Archived { archived_at: ArchivedAt },
 }
 
 impl<S: StatusState> From<S> for TodoStatusView {
@@ -152,11 +154,11 @@ pub struct ActiveLifecycleView;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ArchivedLifecycleView {
-    archived_at: Timestamp,
+    archived_at: ArchivedAt,
 }
 
 impl ArchivedLifecycleView {
-    pub fn archived_at(&self) -> Timestamp {
+    pub fn archived_at(&self) -> ArchivedAt {
         self.archived_at
     }
 }
@@ -205,7 +207,7 @@ pub struct TodoReadView<L: TodoReadLifecycle = TodoLifecycleView> {
     description: Option<String>,
     assignee: Option<AssigneeSummaryView>,
     due_at: Option<Timestamp>,
-    created_at: Timestamp,
+    created_at: CreatedAt,
     status: TodoStatusView,
     lifecycle: L,
 }
@@ -293,7 +295,7 @@ impl<L: TodoReadLifecycle> TodoReadView<L> {
         self.due_at
     }
 
-    pub fn created_at(&self) -> Timestamp {
+    pub fn created_at(&self) -> CreatedAt {
         self.created_at
     }
 

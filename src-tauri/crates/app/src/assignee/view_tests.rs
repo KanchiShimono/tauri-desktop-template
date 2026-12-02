@@ -10,7 +10,7 @@ use crate::pagination::Page;
 #[test]
 fn active_and_deleted_views_preserve_the_recorded_fields() {
     let id = Uuid::from_u128(7);
-    let created_at = Timestamp::new(1, 7).expect("valid creation time");
+    let created_at = Timestamp::new(1, 7).expect("valid creation time").into();
     let deleted_at = Timestamp::new(3, 1).expect("valid deletion time");
     let active = Assignee::new(id.into(), "Ada".parse().expect("valid name"), created_at);
     let active_view = AssigneeView::from(&active);
@@ -36,7 +36,7 @@ fn assignee_list_views_keep_the_query_order_and_continuation() {
         Assignee::new(
             Uuid::from_u128(id).into(),
             name.parse().expect("valid name"),
-            Timestamp::UNIX_EPOCH,
+            Timestamp::UNIX_EPOCH.into(),
         )
     });
     let expected_active = [AssigneeView::from(&first), AssigneeView::from(&second)];

@@ -54,7 +54,7 @@ fn new_assignee(created_at: Timestamp) -> Assignee<Active> {
     Assignee::new(
         AssigneeId::from(Uuid::from_u128(42)),
         "Ada Byron".parse().expect("name should be valid"),
-        created_at,
+        created_at.into(),
     )
 }
 
@@ -69,7 +69,7 @@ fn new_assignee_is_active_and_renaming_only_changes_the_name() {
 
     assert_eq!(renamed.id(), AssigneeId::from(Uuid::from_u128(42)));
     assert_eq!(renamed.name().as_ref(), "Ada Lovelace");
-    assert_eq!(renamed.created_at(), created_at);
+    assert_eq!(renamed.created_at(), created_at.into());
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn deletion_and_restoration_preserve_assignee_details_across_lifecycle_conversio
     };
     assert_eq!(deleted.id(), original.id());
     assert_eq!(deleted.name(), original.name());
-    assert_eq!(deleted.created_at(), created_at);
+    assert_eq!(deleted.created_at(), created_at.into());
     assert_eq!(deleted.lifecycle().deleted_at(), deleted_at);
     assert_eq!(deleted.restore(), original);
 }

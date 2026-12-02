@@ -69,7 +69,7 @@ async fn a_created_todo_is_stored_active_and_not_started_with_the_given_values()
     let assignee = Assignee::new(
         Uuid::from_u128(7).into(),
         "Ada".parse().expect("valid name"),
-        Timestamp::UNIX_EPOCH,
+        Timestamp::UNIX_EPOCH.into(),
     )
     .into_any();
     app.transact(async |uow| uow.save(&assignee).await)
@@ -91,7 +91,7 @@ async fn a_created_todo_is_stored_active_and_not_started_with_the_given_values()
     assert_eq!(created.description(), Some("notes"));
     assert_eq!(created.assignee_id(), Some(assignee.id().into()));
     assert_eq!(created.due_at(), Some(due_at));
-    assert_eq!(created.created_at(), now);
+    assert_eq!(created.created_at(), now.into());
     assert_eq!(created.status(), TodoStatusView::NotStarted);
     assert_eq!(created.lifecycle(), TodoLifecycleView::Active);
     let stored = app

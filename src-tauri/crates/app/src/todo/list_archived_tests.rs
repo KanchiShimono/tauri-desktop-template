@@ -16,9 +16,13 @@ async fn the_requested_page_of_the_archived_todos_is_listed() {
             None,
             None,
             None,
-            Timestamp::UNIX_EPOCH,
+            Timestamp::UNIX_EPOCH.into(),
         )
-        .archive(Timestamp::from_second(second).expect("valid archive time"))
+        .archive(
+            Timestamp::from_second(second)
+                .expect("valid archive time")
+                .into(),
+        )
         .into_any()
     });
     let app = testing::app();

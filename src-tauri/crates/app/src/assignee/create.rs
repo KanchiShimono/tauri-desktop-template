@@ -2,7 +2,7 @@ use domain::assignee::Assignee;
 use domain::assignee::AssigneeId;
 use domain::assignee::AssigneeName;
 use domain::assignee::AssigneeNameError;
-use jiff::Timestamp;
+use domain::timestamp::CreatedAt;
 use thiserror::Error;
 
 use crate::app::App;
@@ -66,7 +66,7 @@ where
     ) -> Result<AssigneeView, CreateAssigneeError> {
         let command = CreateAssigneeCommand::try_from(input)?;
         let id = self.id_generator.generate();
-        let now = self.clock.now();
+        let now = self.clock.now().into();
 
         let assignee = self
             .transact(async |uow| create(uow, command, id, now).await)
@@ -79,7 +79,7 @@ async fn create<U>(
     uow: &mut U,
     command: CreateAssigneeCommand,
     id: AssigneeId,
-    now: Timestamp,
+    now: CreatedAt,
 ) -> Result<Assignee, CreateAssigneeError>
 where
     U: Repository,

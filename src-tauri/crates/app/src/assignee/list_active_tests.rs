@@ -13,7 +13,7 @@ async fn the_requested_page_of_the_active_assignees_is_listed() {
         Assignee::new(
             Uuid::from_u128(id).into(),
             "Ada".parse().expect("valid name"),
-            Timestamp::UNIX_EPOCH,
+            Timestamp::UNIX_EPOCH.into(),
         )
         .into_any()
     });
