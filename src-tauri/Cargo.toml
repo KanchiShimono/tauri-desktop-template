@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/app", "crates/domain", "crates/macros", "crates/store-sqlite"]
+members = [
+  "crates/app",
+  "crates/domain",
+  "crates/macros",
+  "crates/store-sqlite",
+  "crates/test-fixtures",
+]
 
 [workspace.package]
 version = "0.0.1"
@@ -12,6 +18,7 @@ app = { path = "crates/app" }
 domain = { path = "crates/domain" }
 macros = { path = "crates/macros" }
 store-sqlite = { path = "crates/store-sqlite" }
+test-fixtures = { path = "crates/test-fixtures" }
 
 base64 = "0.23"
 jiff = "1"
