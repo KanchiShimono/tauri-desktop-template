@@ -1,10 +1,18 @@
+use domain::assignee::AssigneeNameError;
 use jiff::Timestamp;
 use sqlx::Error;
+use sqlx::SqliteConnection;
 use uuid::Uuid;
+use uuid::fmt::Hyphenated;
 
+use crate::store;
+use crate::store::AssigneeNameSearchKeyBackfillError;
 use crate::store::MIGRATOR;
+use crate::store::OpenError;
 use crate::test_db;
 use crate::timestamp::SqliteTimestamp;
+
+const KEYSET: i64 = 20261202094420;
 
 #[sqlx::test]
 async fn migration_enforces_timestamp_storage_and_is_reversible() {
@@ -79,7 +87,6 @@ async fn migration_enforces_timestamp_storage_and_is_reversible() {
 #[sqlx::test]
 async fn the_keyset_migration_preserves_existing_rows_and_restores_the_old_index() {
     const INITIAL: i64 = 20261123013613;
-    const KEYSET: i64 = 20261202094420;
     let mut db = test_db::open().await;
     MIGRATOR
         .run_to(INITIAL, &mut db)
@@ -158,4 +165,86 @@ async fn the_keyset_migration_preserves_existing_rows_and_restores_the_old_index
             [("Task".into(), "Ada".into(), created_at, archived_at)]
         );
     }
+}
+
+async fn insert_legacy_assignee(
+    db: &mut SqliteConnection,
+    id: Hyphenated,
+    name: &str,
+    deleted_at: Option<SqliteTimestamp>,
+) {
+    sqlx::query("INSERT INTO assignees (id, name, created_at, deleted_at) VALUES (?, ?, ?, ?)")
+        .bind(id)
+        .bind(name)
+        .bind(SqliteTimestamp::from(Timestamp::UNIX_EPOCH))
+        .bind(deleted_at)
+        .execute(db)
+        .await
+        .expect("insert legacy assignee");
+}
+
+async fn assert_keyset_schema(db: &mut SqliteConnection) {
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&mut *db)
+        .await
+        .expect("current migration");
+    assert_eq!(version, KEYSET);
+    let columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('assignees') ORDER BY cid")
+            .fetch_all(&mut *db)
+            .await
+            .expect("assignee columns");
+    assert_eq!(columns, ["id", "name", "created_at", "deleted_at"]);
+    let index: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE name = 'idx_assignees_missing_name_search_key'",
+    )
+    .fetch_one(&mut *db)
+    .await
+    .expect("search index");
+    assert_eq!(index, 0);
+}
+
+#[sqlx::test]
+async fn a_bad_legacy_name_rolls_back_the_schema_history_and_earlier_batches() {
+    let mut db = test_db::open().await;
+    MIGRATOR
+        .run_to(KEYSET, &mut db)
+        .await
+        .expect("apply keyset schema");
+    for id in 1..=256 {
+        insert_legacy_assignee(&mut db, Uuid::from_u128(id).hyphenated(), "José", None).await;
+    }
+    let invalid = Uuid::from_u128(257).hyphenated();
+    insert_legacy_assignee(&mut db, invalid, "　", None).await;
+
+    let result = store::initialize(&mut db).await;
+    assert!(matches!(
+        result,
+        Err(OpenError::Backfill(AssigneeNameSearchKeyBackfillError::InvalidName {
+            id,
+            source: AssigneeNameError::Blank,
+        })) if id == invalid
+    ));
+    assert_keyset_schema(&mut db).await;
+    let counts: (i64, i64) = sqlx::query_as("SELECT count(*), sum(name = 'José') FROM assignees")
+        .fetch_one(&mut db)
+        .await
+        .expect("original rows");
+    assert_eq!(counts, (257, 256));
+
+    sqlx::query("UPDATE assignees SET name = 'Renée' WHERE id = ?")
+        .bind(invalid)
+        .execute(&mut db)
+        .await
+        .expect("repair legacy name");
+    store::initialize(&mut db)
+        .await
+        .expect("retry the complete upgrade");
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT sum(name_search_key = 'jose'), sum(name_search_key = 'renee') FROM assignees",
+    )
+    .fetch_one(&mut db)
+    .await
+    .expect("all rebuilt keys");
+    assert_eq!(counts, (256, 1));
 }

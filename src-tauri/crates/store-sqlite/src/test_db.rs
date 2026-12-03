@@ -4,7 +4,8 @@ use sqlx::Connection;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqlitePoolOptions;
 
-use crate::store::MIGRATOR;
+#[cfg(test)]
+use crate::store;
 use crate::store::Store;
 
 #[cfg(test)]
@@ -17,7 +18,9 @@ pub(crate) async fn open() -> SqliteConnection {
 #[cfg(test)]
 pub(crate) async fn migrated() -> SqliteConnection {
     let mut db = open().await;
-    MIGRATOR.run(&mut db).await.expect("apply migrations");
+    store::initialize(&mut db)
+        .await
+        .expect("initialize database");
     db
 }
 
@@ -35,8 +38,7 @@ pub async fn store() -> Store {
         .connect("sqlite::memory:")
         .await
         .expect("open in-memory SQLite pool");
-    MIGRATOR.run(&pool).await.expect("apply migrations");
-    Store::new(pool)
+    Store::from_pool(pool).await.expect("initialize test store")
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ async fn a_unit_of_work_holds_the_write_lock_from_its_start(
         .connect_with(connect_options.busy_timeout(Duration::ZERO))
         .await
         .expect("open pool");
-    let store = Store::new(pool);
+    let store = Store::from_pool(pool).await.expect("initialize store");
 
     let first = store.begin().await.expect("first unit of work");
     let second = store.begin().await;
