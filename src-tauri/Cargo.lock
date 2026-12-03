@@ -69,6 +69,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "jiff 1.0.1",
+ "test-fixtures",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
@@ -4000,6 +4001,7 @@ dependencies = [
  "jiff 1.0.1",
  "macros",
  "sqlx",
+ "test-fixtures",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
@@ -4499,6 +4501,11 @@ dependencies = [
 [[package]]
 name = "test-fixtures"
 version = "0.0.1"
+dependencies = [
+ "domain",
+ "jiff 1.0.1",
+ "uuid",
+]
 
 [[package]]
 name = "thiserror"
