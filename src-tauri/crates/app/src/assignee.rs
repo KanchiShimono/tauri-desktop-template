@@ -1,7 +1,7 @@
 pub mod create;
 pub mod delete;
 pub mod get;
-mod list_active;
+pub mod list_active;
 pub mod rename;
 pub mod view;
 
