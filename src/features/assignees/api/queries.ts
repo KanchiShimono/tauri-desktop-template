@@ -1,6 +1,12 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions } from "@tanstack/react-query";
 
-import { type Assignee, type AssigneeSummary, type ListResponse, commands } from "@/bindings.gen";
+import {
+  type Assignee,
+  type AssigneeSummary,
+  type ListActiveAssigneesRequest,
+  type ListResponse,
+  commands,
+} from "@/bindings.gen";
 import { type ReadonlyData, paginationFor, queryKeys } from "@/lib/query";
 
 type AssigneePage = ReadonlyData<ListResponse<Assignee>>;
@@ -19,21 +25,24 @@ export const activeAssigneesQuery = infiniteQueryOptions({
     pages.flatMap((page) => page.items),
 });
 
-type AssigneeOptionPage = readonly Readonly<AssigneeSummary>[];
+type AssigneeOptionPage = ReadonlyData<ListResponse<AssigneeSummary>>;
+const OPTION_PAGE_SIZE = 10;
 
-async function fetchAssigneeOptions(
-  cursor: string | null,
-  previousPages: readonly AssigneeOptionPage[] = [],
-): Promise<Readonly<AssigneeSummary>[]> {
-  const { items, next_cursor } = await fetchAssigneePage(cursor);
-  const options = items.map(({ id, name }) => ({ id, name }));
-  const pages = [...previousPages, options];
-
-  if (next_cursor === null) return pages.flat();
-  return fetchAssigneeOptions(next_cursor, pages);
+function optionRequest(term: string, cursor: string | null): ListActiveAssigneesRequest {
+  const pagination = paginationFor(cursor, OPTION_PAGE_SIZE);
+  return term === "" ? { pagination } : { pagination, search_query: term };
 }
 
-export const assigneeOptionsQuery = queryOptions({
-  queryKey: [...queryKeys.assignees, "options"],
-  queryFn: async () => fetchAssigneeOptions(null),
-});
+function toOptionPage({ items, next_cursor }: AssigneePage): AssigneeOptionPage {
+  return { items: items.map(({ id, name }) => ({ id, name })), next_cursor };
+}
+
+export function assigneeOptionsQuery(term: string) {
+  return infiniteQueryOptions({
+    queryKey: [...queryKeys.assignees, "options", term] as const,
+    initialPageParam: null,
+    queryFn: async ({ pageParam }: { readonly pageParam: string | null }) =>
+      toOptionPage(await commands.listActiveAssignees(optionRequest(term, pageParam))),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+}
