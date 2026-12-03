@@ -1,7 +1,11 @@
+mod name_search;
+
 use domain::assignee::Active;
 use domain::assignee::Assignee;
 use domain::assignee::AssigneeId;
 
+pub use self::name_search::BlankSearch;
+pub use self::name_search::NameSearchKey;
 use crate::pagination::AssigneeCursor;
 use crate::pagination::ListQuery;
 use crate::pagination::Page;
