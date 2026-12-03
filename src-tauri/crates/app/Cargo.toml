@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 domain.workspace = true
+icu_casemap.workspace = true
+icu_normalizer.workspace = true
+icu_properties.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["v7"] }

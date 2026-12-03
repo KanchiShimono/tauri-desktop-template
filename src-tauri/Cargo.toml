@@ -21,6 +21,12 @@ store-sqlite = { path = "crates/store-sqlite" }
 test-fixtures = { path = "crates/test-fixtures" }
 
 base64 = "0.23"
+icu_casemap = "2.4"
+icu_normalizer = { version = "2.4", default-features = false, features = [
+  "compiled_data",
+  "icu_properties",
+] }
+icu_properties = "2.4"
 jiff = "1"
 proc-macro2 = "1"
 quote = "1"
