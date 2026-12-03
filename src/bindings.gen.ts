@@ -128,6 +128,7 @@ export type GetTodoResponse = {
 
 export type ListActiveAssigneesRequest = {
 	pagination?: Pagination,
+	search_query?: string | null,
 };
 
 export type ListArchivedTodosRequest = {
