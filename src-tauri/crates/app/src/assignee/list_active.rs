@@ -60,9 +60,9 @@ where
 {
     pub async fn list_active_assignees(
         &self,
-        query: UnvalidatedListQuery,
+        input: impl Into<UnvalidatedActiveAssigneeListQuery>,
     ) -> Result<Page<AssigneeView, AssigneeCursor>, ListError> {
-        let query = ListQuery::<AssigneeCursor>::try_from(query)?;
+        let query = input.into().try_into()?;
         Ok(self.store.list_active(query).await?.into())
     }
 }

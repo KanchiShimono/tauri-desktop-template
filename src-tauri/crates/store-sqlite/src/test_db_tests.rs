@@ -1,7 +1,14 @@
+use app::app::App;
+use app::assignee::list_active::UnvalidatedActiveAssigneeListQuery;
+use app::pagination::UnvalidatedListQuery;
 use domain::assignee::AssigneeNameError;
 use jiff::Timestamp;
+use sqlx::Connection;
 use sqlx::Error;
 use sqlx::SqliteConnection;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::SqliteJournalMode;
+use sqlx::sqlite::SqlitePoolOptions;
 use uuid::Uuid;
 use uuid::fmt::Hyphenated;
 
@@ -9,6 +16,7 @@ use crate::store;
 use crate::store::AssigneeNameSearchKeyBackfillError;
 use crate::store::MIGRATOR;
 use crate::store::OpenError;
+use crate::store::Store;
 use crate::test_db;
 use crate::timestamp::SqliteTimestamp;
 
@@ -202,6 +210,136 @@ async fn assert_keyset_schema(db: &mut SqliteConnection) {
     .await
     .expect("search index");
     assert_eq!(index, 0);
+}
+
+async fn open_legacy_database(options: &SqliteConnectOptions) -> SqliteConnection {
+    let mut db = SqliteConnection::connect_with(options)
+        .await
+        .expect("open legacy database");
+    MIGRATOR
+        .run_to(KEYSET, &mut db)
+        .await
+        .expect("apply keyset schema");
+    db
+}
+
+async fn assert_legacy_assignee_is_searchable(store: &Store, id: Hyphenated) {
+    let app = App::new(store.clone(), (), ());
+    let page = app
+        .list_active_assignees(UnvalidatedActiveAssigneeListQuery {
+            search_query: Some("山田太郎".into()),
+            pagination: UnvalidatedListQuery {
+                limit: 10,
+                cursor: None,
+            },
+        })
+        .await
+        .expect("search upgraded data");
+    let identities: Vec<_> = page
+        .items()
+        .iter()
+        .map(|person| (person.id(), person.name()))
+        .collect();
+    assert_eq!(identities, [(id.into_uuid(), "山田　太郎")]);
+    assert_eq!(page.next_cursor(), None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn opening_a_legacy_database_backfills_names_and_preserves_todo_assignments(
+    _pool_options: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let mut db = open_legacy_database(&options).await;
+    let active = Uuid::from_u128(1).hyphenated();
+    let deleted = Uuid::from_u128(2).hyphenated();
+    let epoch = Timestamp::UNIX_EPOCH.into();
+    insert_legacy_assignee(&mut db, active, "山田　太郎", None).await;
+    insert_legacy_assignee(&mut db, deleted, "山田 太郎", Some(epoch)).await;
+    sqlx::query("INSERT INTO todos (id, title, assignee_id, created_at) VALUES (?, 'Task', ?, ?)")
+        .bind(Uuid::max().hyphenated())
+        .bind(active)
+        .bind(epoch)
+        .execute(&mut db)
+        .await
+        .expect("insert assigned todo");
+
+    // Initial upgrade, normal reopen, and a fresh upgrade after reverting just this migration.
+    for revert_first in [false, false, true] {
+        if revert_first {
+            MIGRATOR
+                .undo(&mut db, KEYSET)
+                .await
+                .expect("revert name search");
+            assert_keyset_schema(&mut db).await;
+        }
+        let store = Store::open(options.get_filename())
+            .await
+            .expect("open application store");
+        let keys: Vec<(Hyphenated, String, String)> =
+            sqlx::query_as("SELECT id, name, name_search_key FROM assignees ORDER BY id")
+                .fetch_all(store.pool())
+                .await
+                .expect("all keys");
+        assert_eq!(
+            keys,
+            [
+                (active, "山田　太郎".into(), "山田太郎".into()),
+                (deleted, "山田 太郎".into(), "山田太郎".into()),
+            ]
+        );
+        let assignment: (Hyphenated, String) = sqlx::query_as(
+            "SELECT t.assignee_id, a.name FROM todos t
+             JOIN assignees a ON a.id = t.assignee_id WHERE t.id = ?",
+        )
+        .bind(Uuid::max().hyphenated())
+        .fetch_one(store.pool())
+        .await
+        .expect("todo assignment");
+        assert_eq!(assignment, (active, "山田　太郎".into()));
+
+        assert_legacy_assignee_is_searchable(&store, active).await;
+        store.pool().close().await;
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_stores_initializing_the_same_legacy_database_can_both_search_it(
+    pool_options: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let options = options.journal_mode(SqliteJournalMode::Wal);
+    let mut db = open_legacy_database(&options).await;
+    let id = Uuid::from_u128(1).hyphenated();
+    insert_legacy_assignee(&mut db, id, "山田　太郎", None).await;
+
+    let pool_options = pool_options.max_connections(1).test_before_acquire(false);
+    let connect = async || {
+        pool_options
+            .clone()
+            .connect_with(options.clone())
+            .await
+            .expect("connect to legacy database")
+    };
+    let first = connect().await;
+    let second = connect().await;
+    let lock = db
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .expect("hold write lock");
+    // Poll both initializers on connected pools before releasing the setup connection's lock.
+    let (first, second, released) = tokio::join!(
+        biased;
+        Store::from_pool(first),
+        Store::from_pool(second),
+        lock.commit(),
+    );
+    released.expect("release write lock");
+
+    for opened in [first, second] {
+        let store = opened.expect("initialize store");
+        assert_legacy_assignee_is_searchable(&store, id).await;
+        store.pool().close().await;
+    }
 }
 
 #[sqlx::test]
