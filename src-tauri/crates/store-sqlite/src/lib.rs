@@ -1,4 +1,5 @@
 mod assignee;
+mod assignee_search_migration;
 mod error;
 pub mod store;
 #[cfg(any(test, feature = "test-support"))]

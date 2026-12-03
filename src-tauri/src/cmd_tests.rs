@@ -252,41 +252,46 @@ fn todo_read_responses_expose_the_current_assignee_over_ipc() {
     assert_eq!(todo.get("assignee_id"), Some(&Value::Null));
 }
 
+fn create_assignee(window: &WebviewWindow<MockRuntime>, name: &str) -> Value {
+    let response = invoke(
+        window,
+        "create_assignee",
+        json!({ "request": { "name": name } }),
+    )
+    .expect("created");
+    response["assignee"].clone()
+}
+
+fn list_assignees(window: &WebviewWindow<MockRuntime>, request: Value) -> Value {
+    invoke(
+        window,
+        "list_active_assignees",
+        json!({ "request": request }),
+    )
+    .expect("listed")
+}
+
 #[test]
 fn an_assignee_round_trips_through_ipc() {
     let window = window();
-    let create = |name| {
-        let created = invoke(
-            &window,
-            "create_assignee",
-            json!({ "request": { "name": name } }),
-        );
-        created.expect("created")["assignee"].clone()
-    };
-    let list = |request: Value| {
-        invoke(
-            &window,
-            "list_active_assignees",
-            json!({ "request": request }),
-        )
-        .expect("listed")
-    };
-
-    let ada = create("Ada");
-    let grace = create("Grace");
+    let ada = create_assignee(&window, "Ada");
+    let grace = create_assignee(&window, "Grace");
     assert_eq!(ada["name"], "Ada");
     assert_eq!(ada["lifecycle"], json!({ "kind": "active" }));
 
     assert_eq!(
-        list(json!({})),
+        list_assignees(&window, json!({})),
         json!({ "items": [ada, grace], "next_cursor": null })
     );
-    let first = list(json!({ "pagination": { "limit": 1, "cursor": null } }));
+    let first = list_assignees(
+        &window,
+        json!({ "pagination": { "limit": 1, "cursor": null } }),
+    );
     assert_eq!(first["items"], json!([ada]));
     let cursor = first["next_cursor"].as_str().expect("assignee cursor");
     assert_invalid_cursor(&window, "list_archived_todos", cursor);
     assert_eq!(
-        list(json!({ "pagination": { "cursor": cursor } })),
+        list_assignees(&window, json!({ "pagination": { "cursor": cursor } })),
         json!({ "items": [grace], "next_cursor": null })
     );
 
@@ -297,6 +302,58 @@ fn an_assignee_round_trips_through_ipc() {
     )
     .expect("deleted");
     assert_eq!(deleted["assignee"]["lifecycle"]["kind"], "deleted");
+}
+
+#[test]
+fn assignee_search_accepts_optional_text_and_pages_only_matching_names() {
+    let window = window();
+    let yamada = create_assignee(&window, "山田　太郎");
+    let ada = create_assignee(&window, "Ada");
+    let sato = create_assignee(&window, "佐藤 太郎");
+    for request in [
+        json!({}),
+        json!({ "search_query": null }),
+        json!({ "search_query": "" }),
+        json!({ "search_query": "　\t\u{00a0}" }),
+    ] {
+        assert_eq!(
+            list_assignees(&window, request),
+            json!({ "items": [yamada, ada, sato], "next_cursor": null })
+        );
+    }
+    let first = list_assignees(
+        &window,
+        json!({ "search_query": "太郎", "pagination": { "limit": 1 } }),
+    );
+    assert_eq!(first["items"], json!([yamada]));
+    let cursor = first["next_cursor"].as_str().expect("next matching page");
+    assert_eq!(
+        list_assignees(
+            &window,
+            json!({ "search_query": "太郎", "pagination": { "limit": 1, "cursor": cursor } })
+        ),
+        json!({ "items": [sato], "next_cursor": null }),
+    );
+    assert_eq!(
+        list_assignees(&window, json!({ "search_query": "花子" })),
+        json!({ "items": [], "next_cursor": null })
+    );
+
+    for (pagination, field, code) in [
+        (json!({ "limit": 0 }), "limit", "too_small"),
+        (json!({ "limit": 101 }), "limit", "too_large"),
+        (json!({ "cursor": "invalid" }), "cursor", "invalid_cursor"),
+    ] {
+        let rejection = invoke(
+            &window,
+            "list_active_assignees",
+            json!({ "request": { "search_query": "太郎", "pagination": pagination } }),
+        )
+        .expect_err("invalid pagination");
+        assert_eq!(rejection["kind"], "invalid_input");
+        assert_eq!(rejection["violations"][0]["field"], field);
+        assert_eq!(rejection["violations"][0]["code"], code);
+    }
 }
 
 #[test]
@@ -389,6 +446,10 @@ fn a_malformed_request_rejects_with_a_message() {
         (
             "list_active_assignees",
             json!({ "request": { "offset": 1 } }),
+        ),
+        (
+            "list_active_assignees",
+            json!({ "request": { "search_query": 7 } }),
         ),
         ("list_archived_todos", json!({ "request": { "limit": 20 } })),
         ("list_archived_todos", json!({})),

@@ -31,6 +31,7 @@ const archived = {
   lifecycle: { kind: "archived", archived_at: changedAt },
 } satisfies Todo;
 const assignee = { id: "00000000-0000-0000-0000-000000000003", name: "Ada" };
+const choicesKey = assigneeOptionsQuery(assignee.name).queryKey;
 const done = {
   ...active,
   id: "00000000-0000-0000-0000-000000000004",
@@ -48,7 +49,10 @@ function clientWithCachedLists() {
     pages: [{ items: [{ ...archived, assignee: null }], next_cursor: null }],
     pageParams: [null],
   });
-  client.setQueryData(assigneeOptionsQuery.queryKey, [assignee]);
+  client.setQueryData(choicesKey, {
+    pages: [{ items: [assignee], next_cursor: null }],
+    pageParams: [null],
+  });
   return client;
 }
 
@@ -56,7 +60,7 @@ function listInvalidation(client: Readonly<QueryClient>) {
   return {
     board: client.getQueryState(activeTodosQuery.queryKey)?.isInvalidated,
     archive: client.getQueryState(archivedTodosQuery.queryKey)?.isInvalidated,
-    choices: client.getQueryState(assigneeOptionsQuery.queryKey)?.isInvalidated,
+    choices: client.getQueryState(choicesKey)?.isInvalidated,
   };
 }
 

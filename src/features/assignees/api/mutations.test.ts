@@ -5,7 +5,7 @@ import { type Assignee, type CommandError, commands } from "@/bindings.gen";
 import { type ReadonlyData, queryKeys } from "@/lib/query";
 
 import { deleteAssigneeMutation, saveAssigneeMutation } from "./mutations";
-import { activeAssigneesQuery } from "./queries";
+import { activeAssigneesQuery, assigneeOptionsQuery } from "./queries";
 
 const ada: Assignee = {
   id: "00000000-0000-0000-0000-000000000001",
@@ -53,6 +53,11 @@ it("invalidates only the assignee list after creation", async () => {
 
 it("invalidates the assignee list, board and archive after a rename", async () => {
   const client = clientWithCachedLists();
+  const choices = assigneeOptionsQuery(ada.name).queryKey;
+  client.setQueryData(choices, {
+    pages: [{ items: [{ id: ada.id, name: ada.name }], next_cursor: null }],
+    pageParams: [null],
+  });
   const save = new MutationObserver(client, saveAssigneeMutation);
   const renamed = { ...ada, name: "Ada Lovelace" };
   const rename = vi.spyOn(commands, "renameAssignee").mockResolvedValue({ assignee: renamed });
@@ -61,6 +66,7 @@ it("invalidates the assignee list, board and archive after a rename", async () =
   await save.mutate(request);
 
   expect(rename).toHaveBeenCalledExactlyOnceWith(request);
+  expect(client.getQueryState(choices)?.isInvalidated).toBe(true);
   expect(listInvalidation(client)).toEqual({ assignees: true, board: true, archive: true });
 });
 

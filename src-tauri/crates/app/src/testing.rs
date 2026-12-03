@@ -22,6 +22,7 @@ use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::app::App;
+use crate::assignee::list_active::ActiveAssigneeListQuery;
 use crate::pagination::ArchivedTodoCursor;
 use crate::pagination::AssigneeCursor;
 use crate::pagination::ListQuery;
@@ -32,6 +33,7 @@ use crate::port::IdGenerator;
 use crate::port::PortError;
 use crate::port::UnitOfWork;
 use crate::port::UnitOfWorkFactory;
+use crate::port::assignee::NameSearchKey;
 use crate::todo::view::ActiveLifecycleView;
 use crate::todo::view::ArchivedLifecycleView;
 use crate::todo::view::TodoReadView;
@@ -129,8 +131,9 @@ impl port::assignee::Query for MemoryStore {
 
     async fn list_active(
         &self,
-        query: ListQuery<AssigneeCursor>,
+        query: ActiveAssigneeListQuery,
     ) -> Result<Page<Assignee<assignee::Active>, AssigneeCursor>, PortError> {
+        let page = query.pagination();
         let mut rows: Vec<_> = self
             .snapshot()
             .assignees
@@ -140,17 +143,24 @@ impl port::assignee::Query for MemoryStore {
                 AssigneeByLifecycle::Deleted(_) => None,
             })
             .filter(|assignee| {
-                query.cursor().is_none_or(|cursor| {
+                page.cursor().is_none_or(|cursor| {
                     (assignee.created_at(), assignee.id()) > (cursor.created_at(), cursor.id())
+                })
+            })
+            .filter(|assignee| {
+                query.search_query().is_none_or(|term| {
+                    NameSearchKey::from(assignee.name())
+                        .as_ref()
+                        .contains(term.as_ref())
                 })
             })
             .collect();
         rows.sort_unstable_by_key(|assignee| (assignee.created_at(), assignee.id()));
         let rows = rows
             .into_iter()
-            .take(query.limit().get_with_lookahead().into())
+            .take(page.limit().get_with_lookahead().into())
             .collect();
-        Ok(Page::from_lookahead(query.limit(), rows))
+        Ok(Page::from_lookahead(page.limit(), rows))
     }
 }
 

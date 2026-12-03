@@ -1,6 +1,7 @@
 use app::assignee::create::UnvalidatedCreateAssigneeInput;
 use app::assignee::delete;
 use app::assignee::delete::UnvalidatedDeleteAssigneeInput;
+use app::assignee::list_active::UnvalidatedActiveAssigneeListQuery;
 use app::assignee::rename::UnvalidatedRenameAssigneeInput;
 use app::assignee::view::AssigneeLifecycleView;
 use app::assignee::view::AssigneeView;
@@ -178,11 +179,22 @@ impl From<&AssigneeView> for GetAssigneeResponse {
 pub(crate) struct ListActiveAssigneesRequest {
     #[serde(default)]
     pagination: Pagination,
+    #[serde(default)]
+    search_query: Option<String>,
 }
 
 pagination::deserialize_as_object! {
     impl Deserialize for ListActiveAssigneesRequest {
         expecting = "a list request object";
+    }
+}
+
+impl From<ListActiveAssigneesRequest> for UnvalidatedActiveAssigneeListQuery {
+    fn from(request: ListActiveAssigneesRequest) -> Self {
+        Self {
+            pagination: request.pagination.into(),
+            search_query: request.search_query,
+        }
     }
 }
 
@@ -246,9 +258,8 @@ pub(crate) async fn list_active_assignees(
     app: State<'_, App>,
     request: ListActiveAssigneesRequest,
 ) -> Result<ListResponse<Assignee>, CommandError> {
-    let ListActiveAssigneesRequest { pagination } = request;
     let page = app
-        .list_active_assignees(pagination.into())
+        .list_active_assignees(UnvalidatedActiveAssigneeListQuery::from(request))
         .await
         .map_err(error::report)?;
     Ok((&page).into())

@@ -3,12 +3,39 @@ import process from "node:process";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
+
 const host = process.env.TAURI_DEV_HOST ?? "";
+const unitTests = ["src/**/*.test.{ts,tsx}"];
+const browserTests = ["src/**/*.browser.test.{ts,tsx}"];
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
+export default defineConfig({
   plugins: [tanstackRouter({ autoCodeSplitting: true }), react(), tailwindcss()],
+  test: {
+    projects: [
+      {
+        test: {
+          name: "unit",
+          environment: "node",
+          include: unitTests,
+          exclude: browserTests,
+        },
+      },
+      {
+        test: {
+          include: browserTests,
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            instances: [{ browser: "chromium", name: "browser" }],
+          },
+        },
+      },
+    ],
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -34,4 +61,4 @@ export default defineConfig(() => ({
   resolve: {
     tsconfigPaths: true,
   },
-}));
+});

@@ -1,7 +1,7 @@
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { type Assignee, type CommandError, MAX_LIST_LIMIT, commands } from "@/bindings.gen";
+import { type Assignee, MAX_LIST_LIMIT, commands } from "@/bindings.gen";
 import type { ReadonlyData } from "@/lib/query";
 
 import { activeAssigneesQuery, assigneeOptionsQuery } from "./queries";
@@ -19,53 +19,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("returns no choices when no assignees are registered", async () => {
-  vi.spyOn(commands, "listActiveAssignees").mockResolvedValueOnce({ items: [], next_cursor: null });
-
-  await expect(new QueryClient().query(assigneeOptionsQuery)).resolves.toEqual([]);
-});
-
-it("returns every assignee's ID and name in order, including a full final page", async () => {
-  const assignees = registeredAssignees(3 * MAX_LIST_LIMIT);
-  const thirdPageStart = 2 * MAX_LIST_LIMIT;
-  const secondPageCursor = "aK3_-x";
-  const thirdPageCursor = "Z9-p_Q";
+it("requests one page of choices at a time, with a cursor scoped to the search term", async () => {
+  const people = registeredAssignees(11);
+  const page = { items: people.slice(0, 10), next_cursor: "aK3_-x" };
+  const empty = { items: [], next_cursor: null };
   const list = vi
     .spyOn(commands, "listActiveAssignees")
-    .mockResolvedValueOnce({
-      items: assignees.slice(0, MAX_LIST_LIMIT),
-      next_cursor: secondPageCursor,
-    })
-    .mockResolvedValueOnce({
-      items: assignees.slice(MAX_LIST_LIMIT, thirdPageStart),
-      next_cursor: thirdPageCursor,
-    })
-    .mockResolvedValueOnce({ items: assignees.slice(thirdPageStart), next_cursor: null });
-
-  await expect(new QueryClient().query(assigneeOptionsQuery)).resolves.toEqual(
-    assignees.map(({ id, name }) => ({ id, name })),
-  );
-  expect(list.mock.calls).toEqual([
-    [{ pagination: { limit: MAX_LIST_LIMIT } }],
-    [{ pagination: { limit: MAX_LIST_LIMIT, cursor: secondPageCursor } }],
-    [{ pagination: { limit: MAX_LIST_LIMIT, cursor: thirdPageCursor } }],
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ items: people.slice(10), next_cursor: null })
+    .mockResolvedValue(empty);
+  const client = new QueryClient();
+  const all = await client.infiniteQuery(assigneeOptionsQuery(""));
+  expect(all.pages).toEqual([
+    { items: page.items.map(({ id, name }) => ({ id, name })), next_cursor: page.next_cursor },
   ]);
-});
+  expect(list).toHaveBeenCalledTimes(1);
 
-it("rejects the choices query if a later page fails", async () => {
-  const error = {
-    kind: "unavailable",
-    code: "temporarily_unavailable",
-    message: "The service is temporarily unavailable.",
-  } satisfies CommandError;
-  vi.spyOn(commands, "listActiveAssignees")
-    .mockResolvedValueOnce({
-      items: registeredAssignees(MAX_LIST_LIMIT),
-      next_cursor: "aK3_-x",
-    })
-    .mockRejectedValueOnce(error);
-
-  await expect(new QueryClient().query(assigneeOptionsQuery)).rejects.toEqual(error);
+  const search = new InfiniteQueryObserver(client, assigneeOptionsQuery("Ａ"));
+  await search.refetch();
+  const next = await search.fetchNextPage();
+  expect(next.hasNextPage).toBe(false);
+  expect((await client.infiniteQuery(assigneeOptionsQuery("Ｂ"))).pages).toEqual([empty]);
+  expect(list.mock.calls).toEqual([
+    [{ pagination: { limit: 10 } }],
+    [{ search_query: "Ａ", pagination: { limit: 10 } }],
+    [{ search_query: "Ａ", pagination: { limit: 10, cursor: page.next_cursor } }],
+    [{ search_query: "Ｂ", pagination: { limit: 10 } }],
+  ]);
 });
 
 it("appends the next assignee page and stops even when the final page is full", async () => {

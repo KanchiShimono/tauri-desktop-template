@@ -1,7 +1,8 @@
+use app::assignee::list_active::ActiveAssigneeListQuery;
 use app::pagination::AssigneeCursor;
-use app::pagination::ListQuery;
 use app::pagination::Page;
 use app::port::PortError;
+use app::port::assignee::NameSearchKey;
 use app::port::assignee::Query;
 use app::port::assignee::Repository;
 use domain::assignee::Active;
@@ -84,36 +85,53 @@ impl From<AssigneeRowError> for PortError {
     }
 }
 
-const LIST_ACTIVE_FIRST: &str = "SELECT * FROM assignees
+const LIST_ACTIVE_FIRST: &str = "SELECT id, name, created_at, deleted_at FROM assignees
     WHERE deleted_at IS NULL
     ORDER BY created_at ASC, id ASC LIMIT ?1";
 
-const LIST_ACTIVE_AFTER: &str = "SELECT * FROM assignees
+const LIST_ACTIVE_AFTER: &str = "SELECT id, name, created_at, deleted_at FROM assignees
     WHERE deleted_at IS NULL AND (created_at, id) > (?1, ?2)
     ORDER BY created_at ASC, id ASC LIMIT ?3";
 
+const LIST_ACTIVE_MATCHING_FIRST: &str = "SELECT id, name, created_at, deleted_at FROM assignees
+    WHERE deleted_at IS NULL AND instr(name_search_key, ?1) > 0
+    ORDER BY created_at ASC, id ASC LIMIT ?2";
+
+const LIST_ACTIVE_MATCHING_AFTER: &str = "SELECT id, name, created_at, deleted_at FROM assignees
+    WHERE deleted_at IS NULL AND instr(name_search_key, ?1) > 0
+      AND (created_at, id) > (?2, ?3)
+    ORDER BY created_at ASC, id ASC LIMIT ?4";
+
 impl Query for Store {
     async fn find(&self, id: AssigneeId) -> Result<Option<Assignee>, PortError> {
-        let row = sqlx::query_as::<_, AssigneeRow>("SELECT * FROM assignees WHERE id = ?")
-            .bind(Uuid::from(id).hyphenated())
-            .fetch_optional(self.pool())
-            .await
-            .map_err(error::into_port_error)?;
+        let row = sqlx::query_as::<_, AssigneeRow>(
+            "SELECT id, name, created_at, deleted_at FROM assignees WHERE id = ?",
+        )
+        .bind(Uuid::from(id).hyphenated())
+        .fetch_optional(self.pool())
+        .await
+        .map_err(error::into_port_error)?;
         Ok(row.map(Assignee::try_from).transpose()?)
     }
 
     async fn list_active(
         &self,
-        query: ListQuery<AssigneeCursor>,
+        query: ActiveAssigneeListQuery,
     ) -> Result<Page<Assignee<Active>, AssigneeCursor>, PortError> {
-        let statement = match query.cursor() {
-            None => sqlx::query_as::<_, AssigneeRow>(LIST_ACTIVE_FIRST),
-            Some(cursor) => sqlx::query_as::<_, AssigneeRow>(LIST_ACTIVE_AFTER)
+        let page = query.pagination();
+        let statement = match (query.search_query(), page.cursor()) {
+            (None, None) => sqlx::query_as(LIST_ACTIVE_FIRST),
+            (None, Some(cursor)) => sqlx::query_as(LIST_ACTIVE_AFTER)
+                .bind(SqliteTimestamp::from(cursor.created_at()))
+                .bind(Uuid::from(cursor.id()).hyphenated()),
+            (Some(key), None) => sqlx::query_as(LIST_ACTIVE_MATCHING_FIRST).bind(key.as_ref()),
+            (Some(key), Some(cursor)) => sqlx::query_as(LIST_ACTIVE_MATCHING_AFTER)
+                .bind(key.as_ref())
                 .bind(SqliteTimestamp::from(cursor.created_at()))
                 .bind(Uuid::from(cursor.id()).hyphenated()),
         };
-        let rows = statement
-            .bind(i64::from(query.limit().get_with_lookahead()))
+        let rows: Vec<AssigneeRow> = statement
+            .bind(i64::from(page.limit().get_with_lookahead()))
             .fetch_all(self.pool())
             .await
             .map_err(error::into_port_error)?;
@@ -121,14 +139,14 @@ impl Query for Store {
             .into_iter()
             .map(Assignee::try_from)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Page::from_lookahead(query.limit(), assignees))
+        Ok(Page::from_lookahead(page.limit(), assignees))
     }
 }
 
 impl Repository for UnitOfWork {
     async fn load_active(&mut self, id: AssigneeId) -> Result<Option<Assignee<Active>>, PortError> {
         let row = sqlx::query_as::<_, AssigneeRow>(
-            "SELECT * FROM assignees WHERE id = ? AND deleted_at IS NULL",
+            "SELECT id, name, created_at, deleted_at FROM assignees WHERE id = ? AND deleted_at IS NULL",
         )
         .bind(Uuid::from(id).hyphenated())
         .fetch_optional(self.connection())
@@ -139,19 +157,22 @@ impl Repository for UnitOfWork {
 
     async fn save(&mut self, assignee: &Assignee) -> Result<Assignee, PortError> {
         let row = AssigneeRow::from(assignee);
+        let key = NameSearchKey::from(assignee.name());
         let stored = sqlx::query_as::<_, AssigneeRow>(
-            "INSERT INTO assignees (id, name, created_at, deleted_at)
-             VALUES (?, ?, ?, ?)
+            "INSERT INTO assignees (id, name, created_at, deleted_at, name_search_key)
+             VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET
                  name = excluded.name,
+                 name_search_key = excluded.name_search_key,
                  created_at = excluded.created_at,
                  deleted_at = excluded.deleted_at
-             RETURNING *",
+             RETURNING id, name, created_at, deleted_at",
         )
         .bind(row.id)
         .bind(row.name)
         .bind(row.created_at)
         .bind(row.deleted_at)
+        .bind(key.as_ref())
         .fetch_one(self.connection())
         .await
         .map_err(error::into_port_error)?;
