@@ -9,8 +9,8 @@ export const queryKeys = {
   todos: ["todos"],
 } as const;
 
-export function paginationFor(cursor: string | null): Pagination {
-  return cursor === null ? { limit: MAX_LIST_LIMIT } : { limit: MAX_LIST_LIMIT, cursor };
+export function paginationFor(cursor: string | null, limit: number = MAX_LIST_LIMIT): Pagination {
+  return cursor === null ? { limit } : { limit, cursor };
 }
 
 // Tauri commands access the local SQLite database even when the machine is offline.
