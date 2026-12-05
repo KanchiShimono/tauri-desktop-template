@@ -1,7 +1,10 @@
+use std::iter;
+
 use app::app::App;
 use app::assignee::list_active::UnvalidatedActiveAssigneeListQuery;
 use app::pagination::UnvalidatedListQuery;
 use domain::assignee::AssigneeNameError;
+use domain::todo::TodoRank;
 use jiff::Timestamp;
 use sqlx::Connection;
 use sqlx::Error;
@@ -23,6 +26,93 @@ use crate::timestamp::SqliteTimestamp;
 const KEYSET: i64 = 20261202094420;
 
 #[sqlx::test]
+async fn todo_rank_migration_backfills_every_lifecycle_and_restores_the_legacy_schema() {
+    const PREVIOUS: i64 = 20261203084421;
+    const TODO_RANK: i64 = 20261205084925;
+
+    async fn schema(db: &mut SqliteConnection) -> Vec<(String, Option<String>)> {
+        sqlx::query_as("SELECT name, sql FROM sqlite_schema WHERE tbl_name = 'todos' ORDER BY name")
+            .fetch_all(db)
+            .await
+            .expect("table constraints and indexes")
+    }
+
+    async fn assert_rows_preserved(db: &mut SqliteConnection) {
+        let preserved: bool = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM todos) = 3907 AND NOT EXISTS (
+                 SELECT * FROM original EXCEPT
+                 SELECT id, title, description, assignee_id, due_at, created_at,
+                        started_at, completed_at, archived_at, deleted_at FROM todos
+             )",
+        )
+        .fetch_one(db)
+        .await
+        .expect("compare every legacy column");
+        assert!(preserved);
+    }
+
+    let mut db = test_db::open().await;
+    MIGRATOR
+        .run_to(PREVIOUS, &mut db)
+        .await
+        .expect("legacy schema");
+    let original_schema = schema(&mut db).await;
+    let early = SqliteTimestamp::from(Timestamp::UNIX_EPOCH);
+    let late = SqliteTimestamp::from(Timestamp::from_second(1).expect("later time"));
+    let assignee = Uuid::nil().hyphenated();
+    insert_legacy_assignee(&mut db, assignee, "Ada", None).await;
+    sqlx::query(
+        "WITH RECURSIVE rows(n) AS (VALUES(3906) UNION ALL SELECT n-1 FROM rows WHERE n > 0)
+         INSERT INTO todos (id, title, description, assignee_id, due_at, created_at,
+                            started_at, completed_at, archived_at, deleted_at)
+         SELECT printf('00000000-0000-0000-0000-%012x', n), 'Card ' || n, 'Notes',
+                CASE WHEN n % 2 = 0 THEN ?1 END, ?3, CASE WHEN n % 2 = 1 THEN ?2 ELSE ?3 END,
+                CASE WHEN n % 3 != 0 THEN ?2 END, CASE WHEN n % 3 = 2 THEN ?3 END,
+                CASE WHEN n % 7 = 0 THEN ?3 END, CASE WHEN n % 11 = 0 THEN ?3 END
+         FROM rows ORDER BY n DESC",
+    )
+    .bind(assignee)
+    .bind(early)
+    .bind(late)
+    .execute(&mut db)
+    .await
+    .expect("seed legacy todos");
+    sqlx::query("CREATE TEMP TABLE original AS SELECT * FROM todos")
+        .execute(&mut db)
+        .await
+        .expect("snapshot legacy rows");
+
+    MIGRATOR
+        .run_to(TODO_RANK, &mut db)
+        .await
+        .expect("apply todo_rank");
+    assert_rows_preserved(&mut db).await;
+    let keys: Vec<String> = sqlx::query_scalar("SELECT rank FROM todos ORDER BY created_at, id")
+        .fetch_all(&mut db)
+        .await
+        .expect("ranks in legacy board order");
+    assert_eq!(
+        [0, 61, 62, 3905, 3906].map(|index: usize| keys[index].as_str()),
+        ["a0", "az", "b00", "bzz", "c000"]
+    );
+    let expected = iter::successors(
+        Some(TodoRank::between(None, None).expect("initial rank")),
+        |previous| Some(TodoRank::between(Some(previous), None).expect("next integer key")),
+    );
+    assert!(
+        keys.iter()
+            .zip(expected)
+            .all(|(key, rank)| key.parse() == Ok(rank))
+    );
+    MIGRATOR
+        .undo(&mut db, PREVIOUS)
+        .await
+        .expect("revert todo_rank");
+    assert_rows_preserved(&mut db).await;
+    assert_eq!(schema(&mut db).await, original_schema);
+}
+
+#[sqlx::test]
 async fn migration_enforces_timestamp_storage_and_is_reversible() {
     let mut db = test_db::migrated().await;
     let epoch = SqliteTimestamp::from(Timestamp::UNIX_EPOCH);
@@ -33,7 +123,7 @@ async fn migration_enforces_timestamp_storage_and_is_reversible() {
         .execute(&mut db)
         .await
         .expect("insert assignee");
-    sqlx::query("INSERT INTO todos (id, title, assignee_id, created_at) VALUES (?, 'Task', ?, ?)")
+    sqlx::query("INSERT INTO todos (id, title, assignee_id, created_at, rank) VALUES (?, 'Task', ?, ?, 'a0')")
         .bind(Uuid::max().hyphenated())
         .bind(assignee)
         .bind(epoch)
