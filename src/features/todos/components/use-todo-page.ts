@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { changeTodoMutation } from "../api/mutations";
-import type { TodoCardAction, TodoItem } from "../model";
+import type { RepositionTodoHandler, TodoCardAction, TodoItem } from "../model";
 
 type TodoDialog = { kind: "create" } | { kind: "edit" | "delete"; todo: TodoItem };
 
@@ -31,5 +31,8 @@ export function useTodoPage() {
         change.mutate({ kind: "move", id: todo.id, status: action });
     }
   }
-  return { tab, setTab, dialog, setDialog, activeTab, change, close, onAction };
+  const onReposition: RepositionTodoHandler = (request) => {
+    if (!change.isPending) change.mutate({ kind: "reposition", request });
+  };
+  return { tab, setTab, dialog, setDialog, activeTab, change, close, onAction, onReposition };
 }
