@@ -43,6 +43,7 @@ fn new_todo() -> Todo<todo::Active, NotStarted> {
         None,
         None,
         at(0).into(),
+        "a1".parse().expect("valid rank"),
     )
 }
 
@@ -118,10 +119,11 @@ async fn stored_timestamps_sort_and_filter_chronologically() {
     .map(SqliteTimestamp::from);
     for (index, time) in times.into_iter().enumerate().rev() {
         sqlx::query(
-            "INSERT INTO todos (id, title, created_at, archived_at) VALUES (?1, 'Test', ?2, ?2)",
+            "INSERT INTO todos (id, title, created_at, archived_at, rank) VALUES (?1, 'Test', ?2, ?2, ?3)",
         )
         .bind(Uuid::from_u128(index as u128).hyphenated())
         .bind(time)
+        .bind(format!("a{index}"))
         .execute(&mut db)
         .await
         .expect("insert timestamp");
@@ -190,6 +192,7 @@ fn todo_created_at(id: u128, created_at: Timestamp) -> Todo<todo::Active, NotSta
         None,
         None,
         created_at.into(),
+        format!("b{id:02}").parse().expect("valid rank"),
     )
 }
 
@@ -260,11 +263,14 @@ async fn only_an_undeleted_todo_is_loaded() {
 }
 
 #[sqlx::test]
-async fn the_active_board_lists_only_active_todos_in_creation_and_id_order() {
+async fn the_active_board_lists_only_active_todos_across_columns_in_rank_order() {
     let store = test_db::store().await;
     let mut uow = store.begin().await.expect("begin");
     for todo in [
-        todo_created_at(3, at(1)).into_any(),
+        todo_created_at(3, at(1))
+            .reorder("a1".parse().expect("rank"))
+            .start(at(2).into())
+            .into_any(),
         todo_created_at(1, at(2)).into_any(),
         todo_created_at(2, at(1)).into_any(),
         todo_created_at(4, at(0)).archive(at(1).into()).into_any(),
@@ -275,7 +281,7 @@ async fn the_active_board_lists_only_active_todos_in_creation_and_id_order() {
     uow.commit().await.expect("commit");
 
     let todos = store.list_active().await.expect("query active todos");
-    assert_eq!(todo_ids(&todos), [2, 3, 1]);
+    assert_eq!(todo_ids(&todos), [3, 1, 2]);
 }
 
 #[sqlx::test]
