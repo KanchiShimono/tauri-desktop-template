@@ -5,6 +5,8 @@ use app::todo::change_status::UnvalidatedChangeTodoStatusInput;
 use app::todo::create::UnvalidatedCreateTodoInput;
 use app::todo::delete::UnvalidatedDeleteTodoInput;
 use app::todo::edit::UnvalidatedEditTodoInput;
+use app::todo::reposition::TodoPlacementInput;
+use app::todo::reposition::UnvalidatedRepositionTodoInput;
 use app::todo::unarchive::UnvalidatedUnarchiveTodoInput;
 use app::todo::view::AssigneeSummaryView;
 use app::todo::view::PreviousTodoLifecycleView;
@@ -301,6 +303,52 @@ impl From<&TodoView> for ChangeTodoStatusResponse {
 }
 
 #[derive(Debug, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum RepositionTodoPlacementRequest {
+    Before { id: Uuid },
+    // A struct variant also applies deny_unknown_fields to the column tail.
+    EndOfColumn {},
+}
+
+impl From<RepositionTodoPlacementRequest> for TodoPlacementInput {
+    fn from(placement: RepositionTodoPlacementRequest) -> Self {
+        match placement {
+            RepositionTodoPlacementRequest::Before { id } => Self::Before(id),
+            RepositionTodoPlacementRequest::EndOfColumn {} => Self::EndOfColumn,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepositionTodoRequest {
+    id: Uuid,
+    target_status: TodoStatusKind,
+    placement: RepositionTodoPlacementRequest,
+}
+
+impl From<RepositionTodoRequest> for UnvalidatedRepositionTodoInput {
+    fn from(request: RepositionTodoRequest) -> Self {
+        Self {
+            id: request.id,
+            target_status: request.target_status.into(),
+            placement: request.placement.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct RepositionTodoResponse {
+    todo: Todo,
+}
+
+impl From<&TodoView> for RepositionTodoResponse {
+    fn from(view: &TodoView) -> Self {
+        Self { todo: view.into() }
+    }
+}
+
+#[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ArchiveTodoRequest {
     id: Uuid,
@@ -433,6 +481,20 @@ pub(crate) async fn change_todo_status(
 ) -> Result<ChangeTodoStatusResponse, CommandError> {
     let view = app
         .change_todo_status(request.into())
+        .await
+        .map_err(error::report)?;
+    Ok((&view).into())
+}
+
+#[tauri::command]
+#[specta::specta]
+#[tracing::instrument(skip_all)]
+pub(crate) async fn reposition_todo(
+    app: State<'_, App>,
+    request: RepositionTodoRequest,
+) -> Result<RepositionTodoResponse, CommandError> {
+    let view = app
+        .reposition_todo(request.into())
         .await
         .map_err(error::report)?;
     Ok((&view).into())
