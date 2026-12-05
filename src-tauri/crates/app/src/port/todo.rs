@@ -1,7 +1,9 @@
 use domain::assignee::AssigneeId;
 use domain::todo::Status;
+use domain::todo::StatusKind;
 use domain::todo::Todo;
 use domain::todo::TodoId;
+use domain::todo::TodoRank;
 use domain::todo::Undeleted;
 
 use crate::pagination::ArchivedTodoCursor;
@@ -20,7 +22,7 @@ pub trait Query: Send + Sync {
         id: TodoId,
     ) -> impl Future<Output = Result<Option<TodoReadView>, PortError>> + Send;
 
-    /// All active Todos ordered by creation time and ID, both ascending.
+    /// All active Todos in ascending global rank order.
     fn list_active(
         &self,
     ) -> impl Future<Output = Result<Vec<TodoReadView<ActiveLifecycleView>>, PortError>> + Send;
@@ -35,6 +37,32 @@ pub trait Query: Send + Sync {
 }
 
 pub trait Repository: UnitOfWork {
+    /// Global rank boundaries include archived and deleted Todos.
+    fn min_rank(&mut self) -> impl Future<Output = Result<Option<TodoRank>, PortError>> + Send;
+
+    fn global_rank_before(
+        &mut self,
+        before: &TodoRank,
+        excluding: TodoId,
+    ) -> impl Future<Output = Result<Option<TodoRank>, PortError>> + Send;
+
+    fn global_rank_after(
+        &mut self,
+        after: &TodoRank,
+        excluding: TodoId,
+    ) -> impl Future<Output = Result<Option<TodoRank>, PortError>> + Send;
+
+    fn next_active_id_in_status(
+        &mut self,
+        status: StatusKind,
+        after: &TodoRank,
+    ) -> impl Future<Output = Result<Option<TodoId>, PortError>> + Send;
+
+    fn last_active_rank_in_status(
+        &mut self,
+        status: StatusKind,
+    ) -> impl Future<Output = Result<Option<TodoRank>, PortError>> + Send;
+
     fn load_undeleted(
         &mut self,
         id: TodoId,
