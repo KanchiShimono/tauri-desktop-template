@@ -7,6 +7,7 @@ import { commandErrorKey, parseCommandError } from "@/lib/command-error";
 
 export function todoErrorKey(cause: unknown) {
   const error = parseCommandError(cause);
+  if (error?.code === "todo_placement_changed") return "todoBoard.validation.placementChanged";
   return error?.code === "todo_archived" ? "todoBoard.validation.archived" : commandErrorKey(error);
 }
 

@@ -71,6 +71,7 @@ const en = {
       unknownAssignee:
         "This assignee is no longer available. Select another or leave it unassigned.",
       statusChanged: "The status has changed. Reopen the todo to edit its current dates.",
+      placementChanged: "The drop target has changed. Choose a new position and try again.",
       archived: "Restore this todo from the archive to edit it.",
     },
   },
@@ -165,6 +166,7 @@ const ja: typeof en = {
       unknownAssignee:
         "この担当者は選択できません。別の担当者を選ぶか、割り当てを解除してください。",
       statusChanged: "状態が変わりました。Todo を開き直して日時を確認してください。",
+      placementChanged: "移動先のカードが変わりました。位置を選び直してください。",
       archived: "編集するには、アーカイブからボードに戻してください。",
     },
   },
