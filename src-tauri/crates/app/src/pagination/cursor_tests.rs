@@ -30,6 +30,7 @@ fn archived(at: Timestamp, id: Uuid) -> TodoReadView<ArchivedLifecycleView> {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
     .change_status(StatusKind::NotStarted, Timestamp::UNIX_EPOCH)
     .archive(at.into());

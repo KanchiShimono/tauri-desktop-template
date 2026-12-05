@@ -20,6 +20,7 @@ async fn a_continuation_survives_unarchiving_and_rearchiving_the_boundary_todo()
             None,
             None,
             Timestamp::UNIX_EPOCH.into(),
+            format!("b{id:02}").parse().expect("valid rank"),
         )
         .archive(
             Timestamp::from_nanosecond(nanos)

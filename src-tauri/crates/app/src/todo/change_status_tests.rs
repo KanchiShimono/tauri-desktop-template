@@ -24,6 +24,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
 }
 

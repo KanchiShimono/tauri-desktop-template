@@ -4,6 +4,8 @@ use domain::todo::DueAt;
 use domain::todo::Todo;
 use domain::todo::TodoDescription;
 use domain::todo::TodoId;
+use domain::todo::TodoRank;
+use domain::todo::TodoRankError;
 use domain::todo::TodoTitle;
 use jiff::Timestamp;
 use thiserror::Error;
@@ -46,6 +48,8 @@ pub enum CreateTodoError {
     #[error(transparent)]
     AssigneeNotFound(#[from] AssigneeNotFound),
     #[error(transparent)]
+    Rank(#[from] TodoRankError),
+    #[error(transparent)]
     Port(#[from] PortError),
 }
 
@@ -58,6 +62,7 @@ impl AppError for CreateTodoError {
                 ErrorInfo::InvalidInput(violations.map_ref(TodoFieldError::describe))
             }
             Self::AssigneeNotFound(error) => todo::describe_unknown_assignee(error),
+            Self::Rank(_) => ErrorInfo::Internal,
             Self::Port(error) => error.describe(),
         }
     }
@@ -121,6 +126,7 @@ async fn create<U>(
 where
     U: assignee::Repository + todo::Repository,
 {
+    let first = uow.min_rank().await?;
     let todo = Todo::new(
         id,
         command.title,
@@ -128,6 +134,7 @@ where
         None,
         command.due_at,
         now,
+        TodoRank::between(None, first.as_ref())?,
     );
     let todo = match command.assignee_id {
         None => todo,

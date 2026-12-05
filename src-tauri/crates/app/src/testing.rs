@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 use domain::assignee;
@@ -89,11 +90,26 @@ struct State {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MemoryStore(Arc<Mutex<State>>);
+pub(crate) struct MemoryStore {
+    state: Arc<Mutex<State>>,
+    todo_saves: Arc<AtomicUsize>,
+}
 
 impl MemoryStore {
+    pub(crate) fn seed_todos(&self, todos: impl IntoIterator<Item = Todo>) {
+        self.state
+            .lock()
+            .expect("store lock")
+            .todos
+            .extend(todos.into_iter().map(|todo| (todo.id(), todo)));
+    }
+
     fn snapshot(&self) -> State {
-        self.0.lock().expect("store lock").clone()
+        self.state.lock().expect("store lock").clone()
+    }
+
+    pub(crate) fn todo_save_count(&self) -> usize {
+        self.todo_saves.load(AtomicOrdering::Relaxed)
     }
 }
 
@@ -117,7 +133,7 @@ impl UnitOfWorkFactory for MemoryStore {
 
 impl UnitOfWork for MemoryUnitOfWork {
     async fn commit(self) -> Result<(), PortError> {
-        *self.store.0.lock().expect("store lock") = self.state;
+        *self.store.state.lock().expect("store lock") = self.state;
         Ok(())
     }
 
@@ -347,6 +363,7 @@ impl port::todo::Repository for MemoryUnitOfWork {
     }
 
     async fn save(&mut self, todo: &Todo) -> Result<Todo, PortError> {
+        self.store.todo_saves.fetch_add(1, AtomicOrdering::Relaxed);
         let occupied = self
             .state
             .todos

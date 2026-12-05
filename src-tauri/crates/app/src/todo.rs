@@ -6,6 +6,7 @@ pub mod edit;
 pub mod get;
 mod list_active;
 mod list_archived;
+pub mod reposition;
 pub mod unarchive;
 pub mod view;
 

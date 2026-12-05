@@ -1,32 +1,38 @@
+use domain::todo::StatusKind;
 use domain::todo::Todo;
 use jiff::Timestamp;
 use uuid::Uuid;
 
-use crate::port::todo::Repository;
 use crate::testing;
 use crate::todo::view::TodoReadView;
 
 #[tokio::test]
-async fn active_todos_are_ordered_by_creation_time_then_id() {
+async fn active_todos_across_columns_are_ordered_by_rank() {
     let app = testing::app();
-    for (id, second) in [(3, 0), (1, 1), (2, 0)] {
-        let todo = Todo::new(
-            Uuid::from_u128(id).into(),
-            "Review design".parse().expect("valid title"),
-            None,
-            None,
-            None,
-            Timestamp::from_second(second)
-                .expect("valid creation time")
-                .into(),
-        )
-        .into_any();
-        app.transact(async |uow| uow.save(&todo).await)
-            .await
-            .expect("stored todo");
-    }
+    app.store.seed_todos(
+        [
+            (3, 0, "a0", StatusKind::InProgress),
+            (1, 1, "a1", StatusKind::NotStarted),
+            (2, 0, "a2", StatusKind::Done),
+        ]
+        .map(|(id, second, rank, status)| {
+            Todo::new(
+                Uuid::from_u128(id).into(),
+                "Review design".parse().expect("valid title"),
+                None,
+                None,
+                None,
+                Timestamp::from_second(second)
+                    .expect("valid creation time")
+                    .into(),
+                rank.parse().expect("valid rank"),
+            )
+            .change_status(status, Timestamp::UNIX_EPOCH)
+            .into_any()
+        }),
+    );
 
     let page = app.list_active_todos().await.expect("query");
     let ids: Vec<_> = page.items().iter().map(TodoReadView::id).collect();
-    assert_eq!(ids, [2, 3, 1].map(Uuid::from_u128));
+    assert_eq!(ids, [3, 1, 2].map(Uuid::from_u128));
 }
