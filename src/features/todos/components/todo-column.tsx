@@ -44,11 +44,12 @@ export function TodoColumn({ status, todos, busy, onAction }: ColumnProps) {
     disabled: busy,
   });
   return (
-    <section ref={ref} aria-labelledby={headingId}>
+    <section aria-labelledby={headingId}>
       <Card
+        ref={ref}
         size="sm"
-        data-drop-target={isDropTarget || undefined}
-        className="h-full min-h-56 data-drop-target:ring-2 data-drop-target:ring-ring"
+        variant={isDropTarget ? "highlighted" : "default"}
+        className="h-full min-h-56"
       >
         <CardHeader>
           <CardTitle>
