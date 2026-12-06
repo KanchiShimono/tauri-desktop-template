@@ -30,13 +30,14 @@ function SortableTodo({
 type ColumnProps = TodoActions &
   Readonly<{
     status: TodoItem["status"]["kind"];
+    highlighted: boolean;
     todos: readonly TodoItem[];
   }>;
 
-export function TodoColumn({ status, todos, busy, onAction }: ColumnProps) {
+export function TodoColumn({ status, highlighted, todos, busy, onAction }: ColumnProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const { ref, isDropTarget } = useDroppable({
+  const { ref } = useDroppable({
     id: status,
     collisionDetector: pointerIntersection,
     // A card under the pointer takes precedence over its column.
@@ -48,7 +49,7 @@ export function TodoColumn({ status, todos, busy, onAction }: ColumnProps) {
       <Card
         ref={ref}
         size="sm"
-        variant={isDropTarget ? "highlighted" : "default"}
+        variant={highlighted ? "highlighted" : "default"}
         className="h-full min-h-56"
       >
         <CardHeader>

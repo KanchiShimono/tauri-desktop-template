@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
-import { expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 import { page, userEvent } from "vitest/browser";
 
@@ -84,6 +84,56 @@ function columnTitles(name: string) {
     .map(({ ariaLabel }: Readonly<Pick<Element, "ariaLabel">>) => ariaLabel);
 }
 
+function columnCard(name: string) {
+  const element = column(name).element().querySelector<HTMLElement>(":scope > [data-slot=card]");
+  assert(element);
+  return element;
+}
+
+function highlightedColumns() {
+  return ["Not started", "In progress", "Done"].filter(
+    (name) => columnCard(name).dataset.variant === "highlighted",
+  );
+}
+
+it("keeps the destination column highlighted across card edges until drop", async () => {
+  await renderBoard();
+  const destination = columnCard("In progress");
+  const bounds = card("X").element().getBoundingClientRect();
+  const pointerY = bounds.top + 10;
+  await grab("A");
+  await expect.poll(highlightedColumns).toEqual(["Not started"]);
+  await hoverAt(point(bounds, 10));
+  await expect.poll(highlightedColumns).toEqual(["In progress"]);
+
+  const onVariantChange = vi.fn<() => void>();
+  const observer = new MutationObserver(onVariantChange);
+  observer.observe(destination, { attributes: true, attributeFilter: ["data-variant"] });
+  try {
+    await hoverAt({ x: bounds.left - 2, y: pointerY });
+    await hoverAt({ x: bounds.left + 2, y: pointerY });
+    expect(onVariantChange).not.toHaveBeenCalled();
+  } finally {
+    observer.disconnect();
+    await userEvent.pointer("[/MouseLeft]");
+  }
+  await expect.element(card("A")).toHaveAttribute("aria-grabbed", "false");
+  expect(highlightedColumns()).toEqual([]);
+});
+
+it("highlights the keyboard destination and clears it on cancel", async () => {
+  await renderBoard();
+  const source = card("A");
+  source.element().focus();
+  await userEvent.keyboard("[Space]");
+  await expect.poll(highlightedColumns).toEqual(["Not started"]);
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(highlightedColumns).toEqual(["In progress"]);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(source).toHaveAttribute("aria-grabbed", "false");
+  expect(highlightedColumns()).toEqual([]);
+});
+
 it.each([
   ["up", c, a, { kind: "before", id: a.id }],
   ["down", a, b, { kind: "before", id: c.id }],
@@ -130,6 +180,7 @@ it.each([
   const bounds = column(name).element().getBoundingClientRect();
   await grab("A");
   await hoverAt(point(bounds, bounds.height - 5));
+  await expect.poll(highlightedColumns).toEqual([name]);
   await userEvent.pointer("[/MouseLeft]");
   await expect
     .poll(() => onReposition)
@@ -146,7 +197,10 @@ it.each(["cancel", "outside", "same position"])("skips a drop on %s", async (rea
   const bounds = column("Not started").element().getBoundingClientRect();
   await grab("B");
   if (reason !== "same position") await hoverAt(target);
-  if (reason === "outside") await hoverAt({ x: target.x, y: bounds.bottom + 5 });
+  if (reason === "outside") {
+    await hoverAt({ x: target.x, y: bounds.bottom + 5 });
+    await expect.poll(highlightedColumns).toEqual([]);
+  }
   if (reason === "cancel") await userEvent.keyboard("{Escape}");
   await userEvent.pointer("[/MouseLeft]");
   await expect.element(card("B")).toHaveAttribute("aria-grabbed", "false");
