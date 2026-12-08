@@ -139,6 +139,37 @@ it("keeps the cross-column placement chosen by the dragged card's center through
   }
 });
 
+it("keeps the bottom of a long column in view after dropping a card from the top", async () => {
+  const others = Array.from({ length: 25 }, (_, index) => ({
+    ...a,
+    id: `row-${index}`,
+    title: `Row ${index}`,
+    description: index % 2 === 0 ? "A longer description. ".repeat(8) : null,
+  }));
+  const { list, reposition } = await renderBoard([a, ...others]);
+  list.mockResolvedValueOnce({ items: [...others, a], next_cursor: null });
+  await grab("A");
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  const bounds = column("Not started").element().getBoundingClientRect();
+  await hoverAt(point(bounds, bounds.height - 5));
+  await expect
+    .element(column("Not started").getByRole("group").last())
+    .toHaveAttribute("aria-label", "A");
+  const releaseY = window.scrollY;
+  await userEvent.pointer("[/MouseLeft]");
+  await expect.poll(() => list).toHaveBeenCalledOnce();
+  await expect.element(card("A")).toHaveAttribute("aria-grabbed", "false");
+  await expect.element(card("A")).not.toHaveAttribute("data-dnd-dragging");
+  const bottom = document.documentElement.scrollHeight - window.innerHeight;
+  expect(releaseY).toBeGreaterThan(window.innerHeight);
+  expect(window.scrollY).toBe(Math.min(releaseY, bottom));
+  expect(reposition).toHaveBeenCalledExactlyOnceWith({
+    id: a.id,
+    target_status: "not_started",
+    placement: { kind: "end_of_column" },
+  });
+});
+
 it("restores the order and reports an immediately rejected write", async () => {
   const { list, reposition } = await renderBoard();
   reposition.mockRejectedValueOnce({
