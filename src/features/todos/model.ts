@@ -1,4 +1,4 @@
-import type { TodoRead, TodoStatusKind } from "@/bindings.gen";
+import type { RepositionTodoRequest, TodoRead, TodoStatusKind } from "@/bindings.gen";
 import type { ReadonlyData } from "@/lib/query";
 
 export type TodoItem = ReadonlyData<TodoRead>;
@@ -13,3 +13,6 @@ export type TodoActions = Readonly<{
   busy: boolean;
   onAction: (action: TodoCardAction, todo: TodoItem) => void;
 }>;
+
+export type RepositionRequest = ReadonlyData<RepositionTodoRequest>;
+export type RepositionTodoHandler = (request: RepositionRequest) => Promise<void>;

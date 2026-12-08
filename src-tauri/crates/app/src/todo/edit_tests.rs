@@ -37,6 +37,7 @@ fn new_todo() -> Todo<Active, NotStarted> {
         Some(Uuid::from_u128(7).into()),
         Some(at(50).into()),
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
 }
 

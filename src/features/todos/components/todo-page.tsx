@@ -13,7 +13,8 @@ import { useTodoPage } from "./use-todo-page";
 
 export function TodoPage() {
   const { t } = useTranslation();
-  const { tab, setTab, dialog, setDialog, activeTab, change, close, onAction } = useTodoPage();
+  const { tab, setTab, dialog, setDialog, activeTab, change, close, onAction, onReposition } =
+    useTodoPage();
   return (
     <div className="mx-auto w-full max-w-7xl p-4">
       <Tabs
@@ -47,7 +48,7 @@ export function TodoPage() {
         </div>
         {change.isError && <TodoError error={change.error} />}
         <TabsContent value="board" className="flex flex-col gap-4">
-          <TodoBoard busy={change.isPending} onAction={onAction} />
+          <TodoBoard busy={change.isPending} onAction={onAction} onReposition={onReposition} />
         </TabsContent>
         <TabsContent value="archive" className="flex flex-col gap-4">
           <TodoArchive busy={change.isPending} onAction={onAction} />

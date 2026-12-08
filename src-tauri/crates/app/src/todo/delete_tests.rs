@@ -32,6 +32,7 @@ async fn an_active_or_archived_todo_is_deleted_at_the_current_time() {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     );
     let archived = active.clone().archive(Timestamp::UNIX_EPOCH.into());
     for (todo, expected) in [

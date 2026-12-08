@@ -29,6 +29,7 @@ async fn a_deleted_todo_is_still_returned() {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
     .delete(Timestamp::UNIX_EPOCH)
     .into_any();
@@ -52,6 +53,7 @@ async fn a_todo_referencing_a_missing_assignee_is_a_storage_error() {
         Some(Uuid::from_u128(2).into()),
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
     .into_any();
     app.transact(async |uow| uow.save(&todo).await)

@@ -126,6 +126,7 @@ fn new_todo() -> Todo<todo::Active, NotStarted> {
         None,
         None,
         at(0).into(),
+        "a1".parse().expect("valid rank"),
     )
 }
 
@@ -166,6 +167,7 @@ fn new_todo_keeps_the_given_values() {
         Some(assignee_id),
         Some(due_at),
         created_at,
+        "a1".parse().expect("valid rank"),
     );
 
     assert_eq!(todo.id(), id);
@@ -177,6 +179,7 @@ fn new_todo_keeps_the_given_values() {
     assert_eq!(todo.assignee_id(), Some(assignee_id));
     assert_eq!(todo.due_at(), Some(due_at));
     assert_eq!(todo.created_at(), created_at);
+    assert_eq!(todo.rank().as_ref(), "a1");
 }
 
 #[test]
@@ -185,6 +188,7 @@ fn an_unassigned_todo_can_be_assigned_reassigned_and_cleared() {
     assert_eq!(todo.assignee_id(), None);
 
     let unassigned = todo.change_due_at(Some(at(4).into()));
+    assert_eq!(unassigned.rank().as_ref(), "a1");
     let assignee = new_assignee(2);
     let assigned = unassigned.clone().reassign(&assignee);
     assert_eq!(assigned.assignee_id(), Some(assignee.id()));
@@ -316,6 +320,7 @@ fn archiving_records_the_time_and_unarchiving_restores_the_todo() {
 
     let archived = todo.clone().archive(at(2).into());
     assert_eq!(archived.lifecycle().archived_at(), at(2).into());
+    assert_eq!(archived.rank(), todo.rank());
 
     assert_eq!(archived.unarchive(), todo);
 }
@@ -328,6 +333,7 @@ fn deleting_records_the_time_and_restoring_returns_the_todo_to_its_previous_life
 
     let deleted = active.clone().delete(at(3));
     assert_eq!(deleted.lifecycle().deleted_at(), at(3));
+    assert_eq!(deleted.rank(), active.rank());
     assert_eq!(deleted.restore(), active);
 
     let deleted = archived.clone().delete(at(3));

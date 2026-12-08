@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 use domain::assignee;
@@ -12,11 +13,13 @@ use domain::assignee::Assignee;
 use domain::assignee::AssigneeByLifecycle;
 use domain::assignee::AssigneeId;
 use domain::assignee::AssigneeName;
-use domain::assignee::Lifecycle;
+use domain::todo;
 use domain::todo::Status;
+use domain::todo::StatusKind;
 use domain::todo::Todo;
 use domain::todo::TodoByLifecycle;
 use domain::todo::TodoId;
+use domain::todo::TodoRank;
 use domain::todo::Undeleted;
 use jiff::Timestamp;
 use uuid::Uuid;
@@ -87,11 +90,26 @@ struct State {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MemoryStore(Arc<Mutex<State>>);
+pub(crate) struct MemoryStore {
+    state: Arc<Mutex<State>>,
+    todo_saves: Arc<AtomicUsize>,
+}
 
 impl MemoryStore {
+    pub(crate) fn seed_todos(&self, todos: impl IntoIterator<Item = Todo>) {
+        self.state
+            .lock()
+            .expect("store lock")
+            .todos
+            .extend(todos.into_iter().map(|todo| (todo.id(), todo)));
+    }
+
     fn snapshot(&self) -> State {
-        self.0.lock().expect("store lock").clone()
+        self.state.lock().expect("store lock").clone()
+    }
+
+    pub(crate) fn todo_save_count(&self) -> usize {
+        self.todo_saves.load(AtomicOrdering::Relaxed)
     }
 }
 
@@ -115,7 +133,7 @@ impl UnitOfWorkFactory for MemoryStore {
 
 impl UnitOfWork for MemoryUnitOfWork {
     async fn commit(self) -> Result<(), PortError> {
-        *self.store.0.lock().expect("store lock") = self.state;
+        *self.store.state.lock().expect("store lock") = self.state;
         Ok(())
     }
 
@@ -198,8 +216,8 @@ fn active_assignee_name(
 ) -> Option<&AssigneeName> {
     let assignee = assignees.get(&id?)?;
     match assignee.lifecycle() {
-        Lifecycle::Active(_) => Some(assignee.name()),
-        Lifecycle::Deleted(_) => None,
+        assignee::Lifecycle::Active(_) => Some(assignee.name()),
+        assignee::Lifecycle::Deleted(_) => None,
     }
 }
 
@@ -215,21 +233,23 @@ impl port::todo::Query for MemoryStore {
 
     async fn list_active(&self) -> Result<Vec<TodoReadView<ActiveLifecycleView>>, PortError> {
         let State { todos, assignees } = self.snapshot();
-        let mut views = todos
+        let mut active: Vec<_> = todos
             .into_values()
             .filter_map(|todo| match TodoByLifecycle::from(todo) {
                 TodoByLifecycle::Active(todo) => Some(todo),
                 TodoByLifecycle::Archived(_) | TodoByLifecycle::Deleted(_) => None,
             })
+            .collect();
+        active.sort_unstable_by(|a, b| a.rank().cmp(b.rank()));
+        active
+            .into_iter()
             .map(|todo| {
                 TodoReadView::<ActiveLifecycleView>::new(
                     &todo,
                     active_assignee_name(&assignees, todo.assignee_id()),
                 )
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        views.sort_unstable_by_key(|view| (view.created_at(), view.id()));
-        Ok(views)
+            .collect()
     }
 
     async fn list_archived(
@@ -265,7 +285,68 @@ impl port::todo::Query for MemoryStore {
     }
 }
 
+impl MemoryUnitOfWork {
+    fn active_in_status(&self, status: StatusKind) -> impl Iterator<Item = &Todo> {
+        self.state.todos.values().filter(move |todo| {
+            matches!(todo.lifecycle(), todo::Lifecycle::Active(_)) && status == todo.status().into()
+        })
+    }
+}
+
 impl port::todo::Repository for MemoryUnitOfWork {
+    async fn min_rank(&mut self) -> Result<Option<TodoRank>, PortError> {
+        Ok(self.state.todos.values().map(Todo::rank).min().cloned())
+    }
+
+    async fn global_rank_before(
+        &mut self,
+        before: &TodoRank,
+        excluding: TodoId,
+    ) -> Result<Option<TodoRank>, PortError> {
+        Ok(self
+            .state
+            .todos
+            .values()
+            .filter(|todo| todo.id() != excluding && todo.rank() < before)
+            .map(Todo::rank)
+            .max()
+            .cloned())
+    }
+
+    async fn global_rank_after(
+        &mut self,
+        after: &TodoRank,
+        excluding: TodoId,
+    ) -> Result<Option<TodoRank>, PortError> {
+        Ok(self
+            .state
+            .todos
+            .values()
+            .filter(|todo| todo.id() != excluding && todo.rank() > after)
+            .map(Todo::rank)
+            .min()
+            .cloned())
+    }
+
+    async fn next_active_id_in_status(
+        &mut self,
+        status: StatusKind,
+        after: &TodoRank,
+    ) -> Result<Option<TodoId>, PortError> {
+        Ok(self
+            .active_in_status(status)
+            .filter(|todo| todo.rank() > after)
+            .min_by_key(|todo| todo.rank())
+            .map(Todo::id))
+    }
+
+    async fn last_active_rank_in_status(
+        &mut self,
+        status: StatusKind,
+    ) -> Result<Option<TodoRank>, PortError> {
+        Ok(self.active_in_status(status).map(Todo::rank).max().cloned())
+    }
+
     async fn load_undeleted(
         &mut self,
         id: TodoId,
@@ -282,8 +363,19 @@ impl port::todo::Repository for MemoryUnitOfWork {
     }
 
     async fn save(&mut self, todo: &Todo) -> Result<Todo, PortError> {
-        self.state.todos.insert(todo.id(), todo.clone());
-        Ok(todo.clone())
+        self.store.todo_saves.fetch_add(1, AtomicOrdering::Relaxed);
+        let occupied = self
+            .state
+            .todos
+            .values()
+            .any(|other| other.id() != todo.id() && other.rank() == todo.rank());
+        match occupied {
+            true => Err(PortError::Backend("duplicate Todo rank".into())),
+            false => {
+                self.state.todos.insert(todo.id(), todo.clone());
+                Ok(todo.clone())
+            }
+        }
     }
 
     async fn has_undeleted_for(&mut self, assignee_id: AssigneeId) -> Result<bool, PortError> {

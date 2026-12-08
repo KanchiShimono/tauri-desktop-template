@@ -9,8 +9,11 @@ import {
 import { parseCommandError } from "@/lib/command-error";
 import { queryKeys } from "@/lib/query";
 
+import type { RepositionRequest } from "../model";
+
 type TodoChange =
   | { readonly kind: "move"; readonly id: string; readonly status: TodoStatusKind }
+  | { readonly kind: "reposition"; readonly request: RepositionRequest }
   | { readonly kind: "archive" | "restore" | "delete"; readonly id: string };
 
 async function refreshTodoLists(
@@ -50,6 +53,7 @@ export const changeTodoMutation = mutationOptions({
     if (change.kind === "move") {
       return commands.changeTodoStatus({ id: change.id, status: change.status });
     }
+    if (change.kind === "reposition") return commands.repositionTodo(change.request);
     const command = {
       archive: commands.archiveTodo,
       restore: commands.unarchiveTodo,

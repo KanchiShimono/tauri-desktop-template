@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::ChangeTodoStatusRequest;
 use super::CreateTodoRequest;
 use super::EditTodoRequest;
+use super::RepositionTodoRequest;
 use super::Todo;
 
 fn edit(request: Value) -> UnvalidatedEditTodoInput {
@@ -34,6 +35,7 @@ fn an_archived_done_todo_serializes_each_recorded_timestamp() {
         None,
         None,
         created_at.into(),
+        "a1".parse().expect("valid rank"),
     )
     .start(started_at.into())
     .complete(completed_at.into())
@@ -100,13 +102,18 @@ fn a_field_that_cannot_be_null_rejects_null() {
 }
 
 #[test]
-fn a_misspelled_optional_field_is_rejected_instead_of_ignored() {
+fn unknown_request_fields_are_rejected() {
     let creating =
         json!({ "title": "Task", "description": null, "assignee_id": null, "dueAt": null });
     let editing = json!({ "id": Uuid::from_u128(1), "dueAt": null });
+    let repositioning = json!({
+        "id": Uuid::from_u128(1), "target_status": "done",
+        "placement": { "kind": "end_of_column", "id": Uuid::from_u128(2) },
+    });
 
     assert!(serde_json::from_value::<CreateTodoRequest>(creating).is_err());
     assert!(serde_json::from_value::<EditTodoRequest>(editing).is_err());
+    assert!(serde_json::from_value::<RepositionTodoRequest>(repositioning).is_err());
 }
 
 #[test]

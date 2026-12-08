@@ -18,6 +18,7 @@ export const commands = {
 	getTodo: (request: GetTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<GetTodoResponse>("get_todo", { request }, options),
 	listActiveTodos: (options?: InvokeOptions) => __TAURI_INVOKE<ListResponse<TodoRead>>("list_active_todos", undefined, options),
 	listArchivedTodos: (request: ListArchivedTodosRequest, options?: InvokeOptions) => __TAURI_INVOKE<ListResponse<TodoRead>>("list_archived_todos", { request }, options),
+	repositionTodo: (request: RepositionTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<RepositionTodoResponse>("reposition_todo", { request }, options),
 	unarchiveTodo: (request: UnarchiveTodoRequest, options?: InvokeOptions) => __TAURI_INVOKE<UnarchiveTodoResponse>("unarchive_todo", { request }, options),
 };
 
@@ -156,6 +157,18 @@ export type RenameAssigneeRequest = {
 
 export type RenameAssigneeResponse = {
 	assignee: Assignee,
+};
+
+export type RepositionTodoPlacementRequest = { kind: "before"; id: string } | { kind: "end_of_column" };
+
+export type RepositionTodoRequest = {
+	id: string,
+	target_status: TodoStatusKind,
+	placement: RepositionTodoPlacementRequest,
+};
+
+export type RepositionTodoResponse = {
+	todo: Todo,
 };
 
 export type Timestamp = string;

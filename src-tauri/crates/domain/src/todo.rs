@@ -1,3 +1,5 @@
+mod rank;
+
 use std::str::FromStr;
 
 use jiff::Timestamp;
@@ -7,6 +9,8 @@ use macros::Into;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub use self::rank::TodoRank;
+pub use self::rank::TodoRankError;
 use self::sealed::SealedLifecycle;
 use self::sealed::SealedStatus;
 use self::sealed::SealedUndeleted;
@@ -361,6 +365,7 @@ pub struct Todo<L: LifecycleState = Lifecycle, S: StatusState = Status> {
     assignee_id: Option<AssigneeId>,
     due_at: Option<DueAt>,
     created_at: CreatedAt,
+    rank: TodoRank,
     lifecycle: L,
     status: S,
 }
@@ -388,6 +393,10 @@ impl<L: LifecycleState, S: StatusState> Todo<L, S> {
 
     pub fn created_at(&self) -> CreatedAt {
         self.created_at
+    }
+
+    pub fn rank(&self) -> &TodoRank {
+        &self.rank
     }
 
     pub fn lifecycle(&self) -> L {
@@ -423,6 +432,7 @@ impl<L: LifecycleState, S: StatusState> Todo<L, S> {
             assignee_id: self.assignee_id,
             due_at: self.due_at,
             created_at: self.created_at,
+            rank: self.rank,
             lifecycle: f(self.lifecycle),
             status: self.status,
         }
@@ -436,6 +446,7 @@ impl<L: LifecycleState, S: StatusState> Todo<L, S> {
             assignee_id: self.assignee_id,
             due_at: self.due_at,
             created_at: self.created_at,
+            rank: self.rank,
             lifecycle: self.lifecycle,
             status: f(self.status),
         }
@@ -450,6 +461,7 @@ impl Todo<Active, NotStarted> {
         assignee_id: Option<AssigneeId>,
         due_at: Option<DueAt>,
         created_at: CreatedAt,
+        rank: TodoRank,
     ) -> Self {
         Self {
             id,
@@ -458,6 +470,7 @@ impl Todo<Active, NotStarted> {
             assignee_id,
             due_at,
             created_at,
+            rank,
             lifecycle: Active,
             status: NotStarted,
         }
@@ -512,6 +525,11 @@ impl Todo<Active, Done> {
 }
 
 impl<S: StatusState> Todo<Active, S> {
+    #[must_use]
+    pub fn reorder(self, rank: TodoRank) -> Self {
+        Self { rank, ..self }
+    }
+
     #[must_use]
     pub fn change_status(self, target: StatusKind, at: Timestamp) -> Todo<Active, Status> {
         let current = TodoByStatus::from(self.map_status(Into::into));

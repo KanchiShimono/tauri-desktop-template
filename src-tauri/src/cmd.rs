@@ -28,6 +28,7 @@ pub(crate) fn builder<R: Runtime>() -> Builder<R> {
             todo::get_todo,
             todo::list_active_todos,
             todo::list_archived_todos,
+            todo::reposition_todo,
             todo::unarchive_todo,
         ])
         .typ::<CommandError>()

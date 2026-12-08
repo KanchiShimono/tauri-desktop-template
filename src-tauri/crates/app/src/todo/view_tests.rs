@@ -23,6 +23,7 @@ fn new_todo(id: u128) -> Todo<Active, NotStarted> {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        "a1".parse().expect("valid rank"),
     )
 }
 
@@ -47,6 +48,7 @@ fn a_saved_todo_preserves_each_optional_field_independently() {
             assignee.map(Into::into),
             due.map(Into::into),
             created_at,
+            "a1".parse().expect("valid rank"),
         )
         .into_any();
         let view = TodoView::from(&saved);

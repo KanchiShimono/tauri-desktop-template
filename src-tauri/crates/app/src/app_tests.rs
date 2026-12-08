@@ -16,6 +16,7 @@ fn todo(id: u128) -> Todo {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        format!("b{id:02}").parse().expect("valid rank"),
     )
     .into_any()
 }

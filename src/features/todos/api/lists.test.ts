@@ -42,6 +42,11 @@ const done = {
   },
 } as const satisfies Todo;
 
+const repositionBeforeDone = {
+  kind: "reposition",
+  request: { id: active.id, target_status: "done", placement: { kind: "before", id: done.id } },
+} as const;
+
 function clientWithCachedLists() {
   const client = new QueryClient();
   client.setQueryData(activeTodosQuery.queryKey, [{ ...done, assignee: null }]);
@@ -166,6 +171,32 @@ it("moves the selected todo to the requested status", async () => {
 
   expect(send).toHaveBeenCalledExactlyOnceWith(request);
 });
+
+it("sends the reposition request once and invalidates only the todo lists", async () => {
+  const client = clientWithCachedLists();
+  const send = vi.spyOn(commands, "repositionTodo").mockResolvedValueOnce({
+    todo: { ...active, status: done.status },
+  });
+
+  await new MutationObserver(client, changeTodoMutation).mutate(repositionBeforeDone);
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(repositionBeforeDone.request);
+  expect(listInvalidation(client)).toEqual(onlyTodoLists);
+});
+
+it.each([
+  { kind: "not_found", code: "todo_not_found", message: "The dragged todo was deleted." },
+  { kind: "conflict", code: "todo_placement_changed", message: "The anchor changed columns." },
+] as const)(
+  "invalidates only the todo lists when repositioning fails with $code",
+  async (error) => {
+    const client = clientWithCachedLists();
+    vi.spyOn(commands, "repositionTodo").mockRejectedValueOnce(error);
+    const mutation = new MutationObserver(client, changeTodoMutation);
+    await expect(mutation.mutate(repositionBeforeDone)).rejects.toEqual(error);
+    expect(listInvalidation(client)).toEqual(onlyTodoLists);
+  },
+);
 
 it.each([
   ["archive", "archiveTodo", "deleteTodo"],

@@ -33,6 +33,7 @@ fn new_todo(id: u128) -> Todo<todo::Active, NotStarted> {
         None,
         None,
         Timestamp::UNIX_EPOCH.into(),
+        format!("b{id:02}").parse().expect("valid rank"),
     )
 }
 

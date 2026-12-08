@@ -13,12 +13,15 @@ use domain::todo::Active;
 use domain::todo::Archived;
 use domain::todo::Lifecycle;
 use domain::todo::Status;
+use domain::todo::StatusKind;
 use domain::todo::StatusState;
 use domain::todo::Todo;
 use domain::todo::TodoByLifecycle;
 use domain::todo::TodoDescription;
 use domain::todo::TodoDescriptionError;
 use domain::todo::TodoId;
+use domain::todo::TodoRank;
+use domain::todo::TodoRankError;
 use domain::todo::TodoTitleError;
 use domain::todo::Undeleted;
 use jiff::Timestamp;
@@ -35,6 +38,7 @@ use crate::unit_of_work::UnitOfWork;
 #[derive(FromRow)]
 struct TodoRow {
     id: Hyphenated,
+    rank: String,
     title: String,
     description: Option<String>,
     assignee_id: Option<Hyphenated>,
@@ -65,6 +69,7 @@ impl From<&Todo> for TodoRow {
 
         Self {
             id: Uuid::from(todo.id()).hyphenated(),
+            rank: todo.rank().as_ref().into(),
             title: todo.title().as_ref().into(),
             description: todo
                 .description()
@@ -91,6 +96,7 @@ impl TryFrom<TodoRow> for Todo {
             row.assignee_id.map(|id| id.into_uuid().into()),
             row.due_at.map(Timestamp::from).map(Into::into),
             row.created_at.into(),
+            row.rank.parse()?,
         );
         match (
             row.started_at.map(Timestamp::from).map(Into::into),
@@ -165,6 +171,8 @@ impl TryFrom<TodoRow> for Todo<Undeleted, Status> {
 
 #[derive(Debug, Error)]
 enum TodoRowError {
+    #[error("invalid todo rank")]
+    InvalidRank(#[from] TodoRankError),
     #[error("invalid todo title")]
     InvalidTitle(#[from] TodoTitleError),
     #[error("invalid todo description")]
@@ -254,7 +262,7 @@ impl Query for Store {
             "SELECT t.*, a.name AS assignee_name FROM todos AS t
              LEFT JOIN assignees AS a ON a.id = t.assignee_id AND a.deleted_at IS NULL
              WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
-             ORDER BY t.created_at, t.id",
+             ORDER BY t.rank",
         )
         .fetch_all(self.pool())
         .await
@@ -285,7 +293,91 @@ impl Query for Store {
     }
 }
 
+fn parse_rank(rank: Option<String>) -> Result<Option<TodoRank>, PortError> {
+    Ok(rank
+        .as_deref()
+        .map(str::parse)
+        .transpose()
+        .map_err(TodoRowError::from)?)
+}
+
 impl Repository for UnitOfWork {
+    async fn min_rank(&mut self) -> Result<Option<TodoRank>, PortError> {
+        let rank = sqlx::query_scalar("SELECT rank FROM todos ORDER BY rank LIMIT 1")
+            .fetch_optional(self.connection())
+            .await
+            .map_err(error::into_port_error)?;
+        parse_rank(rank)
+    }
+
+    async fn global_rank_before(
+        &mut self,
+        before: &TodoRank,
+        excluding: TodoId,
+    ) -> Result<Option<TodoRank>, PortError> {
+        let rank = sqlx::query_scalar(
+            "SELECT rank FROM todos WHERE rank < ? AND id != ? ORDER BY rank DESC LIMIT 1",
+        )
+        .bind(before.as_ref())
+        .bind(Uuid::from(excluding).hyphenated())
+        .fetch_optional(self.connection())
+        .await
+        .map_err(error::into_port_error)?;
+        parse_rank(rank)
+    }
+
+    async fn global_rank_after(
+        &mut self,
+        after: &TodoRank,
+        excluding: TodoId,
+    ) -> Result<Option<TodoRank>, PortError> {
+        let rank = sqlx::query_scalar(
+            "SELECT rank FROM todos WHERE rank > ? AND id != ? ORDER BY rank LIMIT 1",
+        )
+        .bind(after.as_ref())
+        .bind(Uuid::from(excluding).hyphenated())
+        .fetch_optional(self.connection())
+        .await
+        .map_err(error::into_port_error)?;
+        parse_rank(rank)
+    }
+
+    async fn next_active_id_in_status(
+        &mut self,
+        status: StatusKind,
+        after: &TodoRank,
+    ) -> Result<Option<TodoId>, PortError> {
+        let id: Option<Hyphenated> = sqlx::query_scalar(
+            "SELECT id FROM todos WHERE archived_at IS NULL AND deleted_at IS NULL
+             AND (started_at IS NOT NULL) = ? AND (completed_at IS NOT NULL) = ?
+             AND rank > ? ORDER BY rank LIMIT 1",
+        )
+        .bind(status != StatusKind::NotStarted)
+        .bind(status == StatusKind::Done)
+        .bind(after.as_ref())
+        .fetch_optional(self.connection())
+        .await
+        .map_err(error::into_port_error)?;
+        Ok(id.map(|id| id.into_uuid().into()))
+    }
+
+    async fn last_active_rank_in_status(
+        &mut self,
+        status: StatusKind,
+    ) -> Result<Option<TodoRank>, PortError> {
+        let rank = sqlx::query_scalar(
+            "SELECT rank FROM todos WHERE archived_at IS NULL AND deleted_at IS NULL
+             AND (started_at IS NOT NULL) = ? AND (completed_at IS NOT NULL) = ?
+             ORDER BY rank DESC LIMIT 1",
+        )
+        .bind(status != StatusKind::NotStarted)
+        .bind(status == StatusKind::Done)
+        .fetch_optional(self.connection())
+        .await
+        .map_err(error::into_port_error)?;
+        parse_rank(rank)
+    }
+
     async fn load_undeleted(
         &mut self,
         id: TodoId,
@@ -318,9 +410,9 @@ impl Repository for UnitOfWork {
         let stored = sqlx::query_as::<_, TodoRow>(
             "INSERT INTO todos (
                  id, title, description, assignee_id, due_at,
-                 created_at, started_at, completed_at, archived_at, deleted_at
+                 created_at, started_at, completed_at, archived_at, deleted_at, rank
              )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET
                  title = excluded.title,
                  description = excluded.description,
@@ -330,7 +422,8 @@ impl Repository for UnitOfWork {
                  started_at = excluded.started_at,
                  completed_at = excluded.completed_at,
                  archived_at = excluded.archived_at,
-                 deleted_at = excluded.deleted_at
+                 deleted_at = excluded.deleted_at,
+                 rank = excluded.rank
              RETURNING *",
         )
         .bind(row.id)
@@ -343,6 +436,7 @@ impl Repository for UnitOfWork {
         .bind(row.completed_at)
         .bind(row.archived_at)
         .bind(row.deleted_at)
+        .bind(row.rank)
         .fetch_one(self.connection())
         .await
         .map_err(error::into_port_error)?;
@@ -363,3 +457,7 @@ impl Repository for UnitOfWork {
 #[cfg(test)]
 #[path = "todo_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "todo_ordering_tests.rs"]
+mod ordering_tests;

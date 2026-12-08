@@ -166,6 +166,71 @@ fn a_todo_round_trips_through_ipc() {
 }
 
 #[test]
+fn same_column_repositioning_accepts_both_placements_and_preserves_completion_times() {
+    let store = async_runtime::block_on(test_db::store());
+    let window = window_with_store(store.clone());
+    let [c, b, a] = ["C", "B", "A"].map(|title| {
+        let created = invoke(
+            &window,
+            "create_todo",
+            json!({ "request": { "title": title } }),
+        )
+        .expect("create card");
+        let done = invoke(
+            &window,
+            "change_todo_status",
+            json!({
+                "request": { "id": created["todo"]["id"], "status": "done" },
+            }),
+        )
+        .expect("complete card");
+        done["todo"].clone()
+    });
+
+    let neighbor_ranks = || {
+        [&a, &b].map(|todo| {
+            let id: Uuid = serde_json::from_value(todo["id"].clone()).expect("card id");
+            async_runtime::block_on(async {
+                let mut uow = store.begin().await.expect("read ranks");
+                let stored = uow
+                    .load_undeleted(id.into())
+                    .await
+                    .expect("query")
+                    .expect("neighbor");
+                uow.commit().await.expect("finish reading");
+                stored.rank().clone()
+            })
+        })
+    };
+    let original_ranks = neighbor_ranks();
+    [
+        (json!({ "kind": "before", "id": a["id"] }), [&c, &a, &b]),
+        (json!({ "kind": "end_of_column" }), [&a, &b, &c]),
+    ]
+    .into_iter()
+    .for_each(|(placement, expected)| {
+        let repositioned = invoke(
+            &window,
+            "reposition_todo",
+            json!({ "request": {
+                "id": c["id"], "target_status": "done", "placement": placement,
+            }}),
+        )
+        .expect("reposition completed card");
+        assert_eq!(repositioned["todo"], c);
+        let page = invoke(&window, "list_active_todos", json!({})).expect("board");
+        let ids: Vec<_> = page["items"]
+            .as_array()
+            .expect("cards")
+            .iter()
+            .map(|todo| &todo["id"])
+            .collect();
+        assert_eq!(ids, expected.map(|card| &card["id"]));
+        assert_eq!(neighbor_ranks(), original_ranks);
+    });
+}
+
+#[test]
 fn todo_read_responses_expose_the_current_assignee_over_ipc() {
     let window = window();
     let ada = invoke(
@@ -370,6 +435,7 @@ fn the_board_returns_more_than_one_hundred_todos_in_one_response() {
                 None,
                 None,
                 Timestamp::UNIX_EPOCH.into(),
+                format!("c{:03}", id.as_u128()).parse().expect("valid rank"),
             );
             uow.save(&todo.into_any()).await.expect("store active todo");
         }

@@ -122,7 +122,7 @@ export function TodoCard({
       ref={dragRef}
       className={cn(dragRef !== undefined && !busy && "cursor-grab")}
     >
-      <CardHeader className="wrap-anywhere">
+      <CardHeader className={cn("wrap-anywhere", dragRef !== undefined && "@container-normal")}>
         <CardTitle>{todo.title}</CardTitle>
         {todo.description !== null && (
           <CardDescription className={cn("whitespace-pre-wrap", !archived && "line-clamp-3")}>
