@@ -14,4 +14,5 @@ export type TodoActions = Readonly<{
   onAction: (action: TodoCardAction, todo: TodoItem) => void;
 }>;
 
-export type RepositionTodoHandler = (request: ReadonlyData<RepositionTodoRequest>) => void;
+export type RepositionRequest = ReadonlyData<RepositionTodoRequest>;
+export type RepositionTodoHandler = (request: RepositionRequest) => void;

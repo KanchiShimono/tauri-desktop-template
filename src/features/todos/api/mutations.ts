@@ -3,16 +3,17 @@ import { type QueryClient, mutationOptions } from "@tanstack/react-query";
 import {
   type CreateTodoRequest,
   type EditTodoRequest,
-  type RepositionTodoRequest,
   type TodoStatusKind,
   commands,
 } from "@/bindings.gen";
 import { parseCommandError } from "@/lib/command-error";
-import { type ReadonlyData, queryKeys } from "@/lib/query";
+import { queryKeys } from "@/lib/query";
+
+import type { RepositionRequest } from "../model";
 
 type TodoChange =
   | { readonly kind: "move"; readonly id: string; readonly status: TodoStatusKind }
-  | { readonly kind: "reposition"; readonly request: ReadonlyData<RepositionTodoRequest> }
+  | { readonly kind: "reposition"; readonly request: RepositionRequest }
   | { readonly kind: "archive" | "restore" | "delete"; readonly id: string };
 
 async function refreshTodoLists(
