@@ -31,8 +31,8 @@ export function useTodoPage() {
         change.mutate({ kind: "move", id: todo.id, status: action });
     }
   }
-  const onReposition: RepositionTodoHandler = (request) => {
-    if (!change.isPending) change.mutate({ kind: "reposition", request });
+  const onReposition: RepositionTodoHandler = async (request) => {
+    await change.mutateAsync({ kind: "reposition", request });
   };
   return { tab, setTab, dialog, setDialog, activeTab, change, close, onAction, onReposition };
 }

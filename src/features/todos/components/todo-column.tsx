@@ -1,9 +1,11 @@
 import { pointerIntersection } from "@dnd-kit/collision";
+import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import { useDroppable } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { TodoStatusKind } from "@/bindings.gen";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
@@ -11,16 +13,15 @@ import { Empty, EmptyDescription } from "@/components/ui/empty";
 import type { TodoActions, TodoItem } from "../model";
 import { TodoCard } from "./todo-card";
 
-function SortableTodo({
-  todo,
-  index,
-  busy,
-  onAction,
-}: TodoActions & Readonly<{ todo: TodoItem; index: number }>) {
+type SortableTodoProps = TodoActions &
+  Readonly<{ todo: TodoItem; status: TodoStatusKind; index: number }>;
+
+function SortableTodo({ todo, status, index, busy, onAction }: SortableTodoProps) {
   const { ref } = useSortable({
     id: todo.id,
-    group: todo.status.kind,
+    group: status,
     index,
+    plugins: [SortableKeyboardPlugin],
     disabled: busy,
     collisionDetector: pointerIntersection,
   });
@@ -29,7 +30,7 @@ function SortableTodo({
 
 type ColumnProps = TodoActions &
   Readonly<{
-    status: TodoItem["status"]["kind"];
+    status: TodoStatusKind;
     highlighted: boolean;
     todos: readonly TodoItem[];
   }>;
@@ -62,7 +63,14 @@ export function TodoColumn({ status, highlighted, todos, busy, onAction }: Colum
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-2">
           {todos.map((todo, index) => (
-            <SortableTodo key={todo.id} todo={todo} index={index} busy={busy} onAction={onAction} />
+            <SortableTodo
+              key={todo.id}
+              todo={todo}
+              status={status}
+              index={index}
+              busy={busy}
+              onAction={onAction}
+            />
           ))}
           {todos.length === 0 && (
             <Empty>

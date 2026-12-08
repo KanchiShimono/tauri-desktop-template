@@ -1,89 +1,141 @@
-import { DragDropProvider, type DragEndEvent } from "@dnd-kit/react";
-import { type UseSortableInput, isSortable } from "@dnd-kit/react/sortable";
+import {
+  DragDropProvider,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/react";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { RepositionTodoRequest, TodoStatusKind } from "@/bindings.gen";
+import type { TodoStatusKind } from "@/bindings.gen";
 
 import { activeTodosQuery } from "../api/queries";
 import {
+  type RepositionRequest,
   type RepositionTodoHandler,
   type TodoActions,
   type TodoItem,
   todoStatuses,
 } from "../model";
+import { type BoardDropTarget, projectTodoColumns, repositionForHover } from "./todo-board-order";
 import { TodoColumn } from "./todo-column";
 import { TodoError, TodoLoading } from "./todo-feedback";
 
-type TodoBoardProps = TodoActions & { readonly onReposition: RepositionTodoHandler };
+type BoardState =
+  | Readonly<{ kind: "idle" }>
+  | Readonly<{
+      kind: "dragging";
+      sourceId: TodoItem["id"];
+      snapshot: readonly TodoItem[];
+      preview: RepositionRequest | null;
+      highlightedStatus: TodoStatusKind | null;
+    }>
+  | Readonly<{ kind: "saving"; request: RepositionRequest }>;
 
-type DragTargetEvent = {
-  readonly operation: {
-    readonly target: Readonly<Pick<UseSortableInput, "id" | "group">> | null;
-  };
-};
+type TodoBoardProps = TodoActions & Readonly<{ onReposition: RepositionTodoHandler }>;
 
-function statusForDropTarget(event: DragTargetEvent): TodoStatusKind | undefined {
-  const { target } = event.operation;
-  const columnId = target?.group ?? target?.id;
-  return todoStatuses.find((status) => status === columnId);
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- isSortable takes dnd-kit's live droppable.
+function statusForDropTarget(target: DragOverEvent["operation"]["target"]) {
+  const columnId = isSortable(target) ? target.group : target?.id;
+  return todoStatuses.find((status) => status === columnId) ?? null;
 }
 
-function repositionRequestForDrop(
-  snapshot: readonly TodoItem[],
-  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- isSortable needs dnd-kit's live entities.
-  { canceled, operation: { source, target } }: DragEndEvent,
-): RepositionTodoRequest | null {
-  if (canceled || !isSortable(source) || !target) return null;
-  const todo = snapshot.find(({ id }) => id === source.id);
-  const onCard = isSortable(target);
-  const destination = onCard ? source.group : target.id;
-  const status = todoStatuses.find((kind) => kind === destination);
-  if (!todo || !status) return null;
-
-  const remaining = snapshot.filter((item) => item.status.kind === status && item.id !== todo.id);
-  const index = onCard ? source.index : remaining.length;
-  if (status === todo.status.kind && index === source.initialIndex) return null;
-  if (index < 0 || index > remaining.length) return null;
-  return {
-    id: todo.id,
-    target_status: status,
-    placement:
-      index === remaining.length
-        ? { kind: "end_of_column" }
-        : { kind: "before", id: remaining[index].id },
-  };
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The target and its geometry belong to dnd-kit.
+function dropTargetForHover({ operation }: DragOverEvent): BoardDropTarget | null {
+  const { target } = operation;
+  const status = statusForDropTarget(target);
+  const centerY = operation.shape?.current.center.y ?? operation.position.current.y;
+  const targetCenterY = target?.shape?.center.y;
+  return target && status
+    ? isSortable(target) && typeof target.id === "string"
+      ? {
+          kind: "card",
+          status,
+          id: target.id,
+          belowCenter: targetCenterY !== undefined && centerY > targetCenterY,
+        }
+      : { kind: "column", status }
+    : null;
 }
 
 export function TodoBoard({ busy, onAction, onReposition }: TodoBoardProps) {
   const { t } = useTranslation();
   const list = useQuery(activeTodosQuery);
-  const [{ snapshot, revision, highlightedStatus }, setDrag] = useState<{
-    readonly snapshot?: readonly TodoItem[];
-    readonly revision: number;
-    readonly highlightedStatus?: TodoStatusKind;
-  }>({ revision: 0 });
-  const todos = snapshot ?? list.data;
-  function onDragOver(event: DragTargetEvent) {
-    const status = statusForDropTarget(event);
-    setDrag((current) =>
-      current.snapshot && current.highlightedStatus !== status
-        ? { ...current, highlightedStatus: status }
+  const [state, setState] = useState<BoardState>({ kind: "idle" });
+  const latest = useRef(state);
+  const drag = state.kind === "dragging" ? state : null;
+  const todos = drag?.snapshot ?? list.data;
+  const preview = state.kind === "saving" ? state.request : (drag?.preview ?? null);
+  const columns = todos && projectTodoColumns(todos, preview);
+
+  function transition(next: BoardState) {
+    // A drop can follow a hover before React renders the new preview.
+    latest.current = next;
+    setState(next);
+  }
+
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The provider supplies live drag entities.
+  function onDragStart({ operation }: DragStartEvent) {
+    const snapshot = list.data ?? [];
+    const todo = snapshot.find(({ id }) => id === operation.source?.id);
+    transition(
+      latest.current.kind === "idle" && !busy && todo
+        ? {
+            kind: "dragging",
+            sourceId: todo.id,
+            snapshot,
+            preview: null,
+            highlightedStatus: statusForDropTarget(operation.target) ?? todo.status.kind,
+          }
+        : latest.current,
+    );
+  }
+
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The provider supplies live drag entities.
+  function onDragOver(event: DragOverEvent) {
+    const current = latest.current;
+    const target = dropTargetForHover(event);
+    transition(
+      current.kind === "dragging"
+        ? {
+            ...current,
+            preview: repositionForHover(
+              current.snapshot,
+              current.sourceId,
+              current.preview,
+              target,
+            ),
+            highlightedStatus: target?.status ?? null,
+          }
         : current,
     );
   }
-  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The provider supplies live dnd-kit entities.
-  function onDragEnd(event: DragEndEvent) {
-    if (!snapshot) return;
-    const request = busy ? null : repositionRequestForDrop(snapshot, event);
-    // dnd-kit moves DOM nodes during the preview, even for a drop outside the board.
-    // Remount the columns from the query result when the gesture ends.
-    setDrag({ revision: revision + 1 });
-    if (request) onReposition(request);
+
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The provider supplies live drag entities.
+  function onDragEnd({ canceled, operation }: DragEndEvent) {
+    const current = latest.current;
+    const droppedOnBoard = !canceled && !busy && statusForDropTarget(operation.target) !== null;
+    const request = current.kind === "dragging" && droppedOnBoard ? current.preview : null;
+    switch (request) {
+      case null:
+        transition(current.kind === "dragging" ? { kind: "idle" } : current);
+        return;
+      default: {
+        transition({ kind: "saving", request });
+        const finish = () => {
+          transition({ kind: "idle" });
+        };
+        // TodoPage displays the mutation error. Either outcome releases the preview.
+        void onReposition(request).then(finish, finish);
+      }
+    }
   }
-  if (list.isPending) return <TodoLoading />;
-  return (
+
+  return list.isPending && !todos ? (
+    <TodoLoading />
+  ) : (
     <>
       {list.isError && (
         <TodoError
@@ -95,22 +147,16 @@ export function TodoBoard({ busy, onAction, onReposition }: TodoBoardProps) {
           }}
         />
       )}
-      {todos && (
-        <DragDropProvider
-          onDragStart={(event: DragTargetEvent) => {
-            setDrag({ snapshot: todos, revision, highlightedStatus: statusForDropTarget(event) });
-          }}
-          onDragOver={onDragOver}
-          onDragEnd={onDragEnd}
-        >
+      {columns && (
+        <DragDropProvider onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}>
           <div className="grid grid-cols-[repeat(3,minmax(10rem,1fr))] gap-3 overflow-x-auto p-1">
             {todoStatuses.map((status) => (
               <TodoColumn
-                key={`${revision}-${status}`}
+                key={status}
                 status={status}
-                highlighted={highlightedStatus === status}
-                todos={todos.filter((todo) => todo.status.kind === status)}
-                busy={busy}
+                highlighted={drag?.highlightedStatus === status}
+                todos={columns[status]}
+                busy={busy || state.kind === "saving"}
                 onAction={onAction}
               />
             ))}

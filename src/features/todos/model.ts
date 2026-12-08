@@ -15,4 +15,4 @@ export type TodoActions = Readonly<{
 }>;
 
 export type RepositionRequest = ReadonlyData<RepositionTodoRequest>;
-export type RepositionTodoHandler = (request: RepositionRequest) => void;
+export type RepositionTodoHandler = (request: RepositionRequest) => Promise<void>;
