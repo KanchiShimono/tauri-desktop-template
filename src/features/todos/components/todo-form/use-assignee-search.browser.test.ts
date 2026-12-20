@@ -110,6 +110,7 @@ it("searches once 200 ms after IME confirmation and cancels pending input on clo
 
 it("hides old choices while typing and shows only the last term even if an earlier response arrives later", async () => {
   vi.useFakeTimers();
+  assert(people[0] && people[1]);
   const alice = { ...people[0], name: "Alice" };
   const bob = { ...people[1], name: "Bob" };
   const earlier = delayedPage(() => ({ items: [alice], next_cursor: null }));
